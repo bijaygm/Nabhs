@@ -230,6 +230,126 @@
       'posts', 'notifications', 'cycleClosures', 'activityLog', 'loginLogs'
     ];
 
+    const NABHS_FIRESTORE_RULES_TEXT = `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null
+        && request.auth.token.email != null;
+    }
+
+    function normalizedAuthEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isFirstTimeSetup(groupDoc) {
+      return isSignedIn()
+        && !exists(/databases/$(database)/documents/nabhs_groups/$(groupDoc));
+    }
+
+    function memberEmailDoc(groupDoc) {
+      return get(/databases/$(database)/documents/nabhs_groups/$(groupDoc)/member_emails/$(normalizedAuthEmail()));
+    }
+
+    function isRegisteredActiveMember(groupDoc) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/nabhs_groups/$(groupDoc)/member_emails/$(normalizedAuthEmail()))
+        && memberEmailDoc(groupDoc).data.active == true;
+    }
+
+    function isAdminOrCoAdmin(groupDoc) {
+      return isRegisteredActiveMember(groupDoc)
+        && memberEmailDoc(groupDoc).data.role in ['ADMIN', 'CO_ADMIN'];
+    }
+
+    match /nabhs_groups/{groupDoc} {
+      allow read: if isRegisteredActiveMember(groupDoc) || isFirstTimeSetup(groupDoc);
+      allow create: if isFirstTimeSetup(groupDoc);
+      allow update: if isAdminOrCoAdmin(groupDoc);
+      allow delete: if false;
+
+      match /member_emails/{emailKey} {
+        allow read: if isRegisteredActiveMember(groupDoc)
+          || isFirstTimeSetup(groupDoc)
+          || (isSignedIn() && emailKey == normalizedAuthEmail());
+        allow create, update, delete: if isAdminOrCoAdmin(groupDoc) || isFirstTimeSetup(groupDoc);
+      }
+
+      match /members/{memberId} {
+        allow read: if isRegisteredActiveMember(groupDoc) || isFirstTimeSetup(groupDoc);
+        allow create: if isAdminOrCoAdmin(groupDoc) || isFirstTimeSetup(groupDoc);
+        allow update: if isAdminOrCoAdmin(groupDoc)
+          || (isRegisteredActiveMember(groupDoc)
+              && resource.data.email.lower() == normalizedAuthEmail()
+              && request.resource.data.role == resource.data.role
+              && request.resource.data.active == resource.data.active
+              && request.resource.data.email == resource.data.email);
+        allow delete: if isAdminOrCoAdmin(groupDoc);
+      }
+
+      match /receipts/{receiptId} {
+        allow read: if isRegisteredActiveMember(groupDoc) || isFirstTimeSetup(groupDoc);
+        allow create: if isAdminOrCoAdmin(groupDoc)
+          || (isRegisteredActiveMember(groupDoc) && request.resource.data.status == 'PENDING');
+        allow update, delete: if isAdminOrCoAdmin(groupDoc);
+      }
+
+      match /loans/{loanId} {
+        allow read: if isRegisteredActiveMember(groupDoc) || isFirstTimeSetup(groupDoc);
+        allow create: if isAdminOrCoAdmin(groupDoc)
+          || (isRegisteredActiveMember(groupDoc) && request.resource.data.status == 'PENDING');
+        allow update, delete: if isAdminOrCoAdmin(groupDoc);
+      }
+
+      match /incomes/{incomeId} {
+        allow read: if isRegisteredActiveMember(groupDoc) || isFirstTimeSetup(groupDoc);
+        allow create, update, delete: if isAdminOrCoAdmin(groupDoc);
+      }
+
+      match /expenses/{expenseId} {
+        allow read: if isRegisteredActiveMember(groupDoc) || isFirstTimeSetup(groupDoc);
+        allow create, update, delete: if isAdminOrCoAdmin(groupDoc);
+      }
+
+      match /posts/{postId} {
+        allow read: if isRegisteredActiveMember(groupDoc) || isFirstTimeSetup(groupDoc);
+        allow create, update: if isRegisteredActiveMember(groupDoc);
+        allow delete: if isAdminOrCoAdmin(groupDoc)
+          || (isRegisteredActiveMember(groupDoc) && resource.data.authorId == memberEmailDoc(groupDoc).data.memberId);
+      }
+
+      match /notifications/{notifId} {
+        allow read: if isRegisteredActiveMember(groupDoc) || isFirstTimeSetup(groupDoc);
+        allow create, update: if isRegisteredActiveMember(groupDoc);
+        allow delete: if isAdminOrCoAdmin(groupDoc);
+      }
+
+      match /cycleClosures/{closureId} {
+        allow read: if isRegisteredActiveMember(groupDoc) || isFirstTimeSetup(groupDoc);
+        allow create, update, delete: if isAdminOrCoAdmin(groupDoc);
+      }
+
+      match /activityLog/{logId} {
+        allow read: if isRegisteredActiveMember(groupDoc) || isFirstTimeSetup(groupDoc);
+        allow create: if isRegisteredActiveMember(groupDoc);
+        allow update, delete: if false;
+      }
+
+      match /loginLogs/{logId} {
+        allow read: if isAdminOrCoAdmin(groupDoc);
+        allow create: if isRegisteredActiveMember(groupDoc) || isFirstTimeSetup(groupDoc);
+        allow update: if false;
+        allow delete: if isAdminOrCoAdmin(groupDoc);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}`;
+
     function loadSavedFirebaseConfig() {
       if (RUNTIME_FIREBASE_CONFIG.apiKey && RUNTIME_FIREBASE_CONFIG.projectId) {
         return { ...RUNTIME_FIREBASE_CONFIG };
@@ -1308,7 +1428,7 @@
 
     function renderLoginScreen() {
       const hasCfg = hasValidFirebaseConfig(state.firebaseConfig);
-      const isFirstSetup = hasCfg && state.members.length === 0 && cloudSyncStatus === 'SYNCED';
+      const isFirstSetup = hasCfg && state.members.length === 0 && (cloudSyncStatus === 'SYNCED' || Boolean(googleSignedInEmail));
       const nepaliDay = getCurrentNepaliWeekday();
 
       return `
