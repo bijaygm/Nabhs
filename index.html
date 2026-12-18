@@ -69,7 +69,9 @@
       header, nav, #openAiBtn, #toastContainer, #modalBackdrop, .no-print { display: none !important; }
       #mainContent { padding: 0 !important; overflow: visible !important; }
       section { box-shadow: none !important; border-color: #cbd5e1 !important; break-inside: avoid; }
+      .print-only-footer { display: block !important; margin-top: 24px; padding-top: 12px; border-top: 1px dashed #94a3b8; font-size: 11px; color: #475569; text-align: center; }
     }
+    .print-only-footer { display: none; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col items-center bg-gradient-to-br from-slate-200 via-indigo-100/40 to-slate-200">
@@ -1325,7 +1327,8 @@
             title: `Verified payment from ${memberName}`,
             amount: tot,
             actor: actor.name,
-            timestampNpt: nowTs
+            timestampNpt: nowTs,
+            createdAt: Date.now()
           });
 
           return { memberName };
@@ -1394,7 +1397,8 @@
               title: `Disbursed ${liveLoan.type === 'EMERGENCY' ? 'Emergency' : 'Normal'} Loan to ${memberName}`,
               amount: liveLoan.principal,
               actor: actor.name,
-              timestampNpt: nowTs
+              timestampNpt: nowTs,
+              createdAt: Date.now()
             });
 
             return { toastMsg: `Loan disbursed to ${memberName}!` };
@@ -2106,8 +2110,9 @@
       const cashPct = Math.round((cashVal / totalAsset) * 100);
       const normPct = Math.round((normVal / totalAsset) * 100);
       const emgPct = Math.max(0, 100 - cashPct - normPct);
-
-      const actList = state.activityLog || [];
+      const actList = (state.activityLog || [])
+        .slice()
+        .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
       const actPageSize = 5;
       const actTotalPages = Math.max(1, Math.ceil(actList.length / actPageSize));
       const actCurPage = Math.min(state.homeActivityPage || 1, actTotalPages);
@@ -2796,6 +2801,10 @@
                 </div>`
           }
           ${renderPaginationBar(curPage, totalPages, 'data-ledger-page')}
+          <div class="print-only-footer">
+            <p class="font-bold text-slate-700">${escapeHtml(state.groupName)} — Computer-Generated Ledger Statement</p>
+            <p>This is a computer-generated copy of the ledger. No physical signature is required. · Generated on ${escapeHtml(getKathmanduTimestamp())}</p>
+          </div>
         </section>
       `;
     }
@@ -4018,7 +4027,77 @@
           }, 'All notifications marked as read.');
           if (ok) {
             closeModal();
+            state.adminInspectMemberId = null;
             render();
+          }
+        };
+      }
+    }
+
+    function openAiAssistantModal(user) {
+      const renderMessages = () =>
+        (state.aiHistory || [])
+          .map(
+            (m) => `
+              <div class="flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}">
+                <div class="max-w-[85%] px-3 py-2 rounded-2xl text-[11px] leading-relaxed ${
+                  m.role === 'user'
+                    ? 'bg-indigo-600 text-white rounded-br-sm'
+                    : 'bg-slate-100 text-slate-800 rounded-bl-sm'
+                }">${escapeHtml(m.text)}</div>
+              </div>
+            `
+          )
+          .join('');
+
+      openModal(`
+        <div class="space-y-3 text-xs">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+            <div>
+              <h3 class="text-base font-extrabold text-slate-900">🤖 NABHS Smart AI</h3>
+              <p class="text-[10px] text-slate-500">Ask about your equity, group fund, loans, or meeting date</p>
+            </div>
+            <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
+          </div>
+          <div id="aiChatMessages" class="space-y-2 max-h-64 overflow-y-auto p-1">${renderMessages()}</div>
+          <form id="aiChatForm" class="flex gap-1.5">
+            <input id="aiChatInput" type="text" placeholder="Ask a question..." class="flex-1 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs" required />
+            <button type="submit" class="px-3.5 py-2 rounded-xl btn-primary-grad text-white font-extrabold">Send</button>
+          </form>
+        </div>
+      `);
+
+      const msgBox = document.getElementById('aiChatMessages');
+      if (msgBox) msgBox.scrollTop = msgBox.scrollHeight;
+
+      const form = document.getElementById('aiChatForm');
+      if (form) {
+        form.onsubmit = (e) => {
+          e.preventDefault();
+          const inp = document.getElementById('aiChatInput');
+          const q = (inp?.value || '').trim();
+          if (!q) return;
+          state.aiHistory.push({ role: 'user', text: q });
+          const lower = q.toLowerCase();
+          const summary = computeFinancialSummary();
+          const eq = computeMemberEqualEquity(user.id);
+          const sched = getActiveMeetingSchedule();
+          let reply = `I can help with your Net Equity, group cash/fund balance, loan limits, interest rates, or the next meeting date!`;
+
+          if (lower.includes('equity') || lower.includes('saving') || lower.includes('balance') || lower.includes('my')) {
+            reply = `Your Equal Base Saving is ${formatRs(eq.equalBaseSaving)}, your Profit Share is +${formatRs(eq.equalProfitShare)}, and your Total Net Equity is ${formatRs(eq.totalEquity)}.`;
+          } else if (lower.includes('fund') || lower.includes('cash') || lower.includes('liquidity') || lower.includes('group')) {
+            reply = `Total Group Fund: ${formatRs(summary.totalGroupFund)} · Available Cash/Bank: ${formatRs(summary.availableLiquidity)} · Normal Loans Receivable: ${formatRs(summary.normalLoanReceivable)} · Emergency Loans: ${formatRs(summary.emergencyLoanReceivable)}.`;
+          } else if (lower.includes('meeting') || lower.includes('date') || lower.includes('when')) {
+            reply = `Our next cooperative meeting is scheduled for ${sched.label}. Monthly saving amount is ${formatRs(state.rules.monthlyDepositAmount)}.`;
+          } else if (lower.includes('loan') || lower.includes('interest') || lower.includes('rate')) {
+            reply = `Normal Loan: ${formatRs(state.rules.minGeneralLoan)}–${formatRs(state.rules.maxGeneralLoan)} at ${state.rules.generalInterestRate}%/mo. Emergency Loan: ${formatRs(state.rules.minEmergencyLoan)}–${formatRs(state.rules.maxEmergencyLoan)} (${state.rules.emergencyGraceDays}d grace, then ${state.rules.emergencyInterestRate}%).`;
+          }
+          state.aiHistory.push({ role: 'ai', text: reply });
+          inp.value = '';
+          if (msgBox) {
+            msgBox.innerHTML = renderMessages();
+            msgBox.scrollTop = msgBox.scrollHeight;
           }
         };
       }
@@ -4426,6 +4505,7 @@
           }
 
           const proofImage = state.pendingProofDataUrl || '';
+          const nowTs = getKathmanduTimestamp();
           const ok = await runWithButtonSaving(submitBtn, (draft) => {
             draft.receipts.push({
               id: 'rec_' + Date.now(),
@@ -4442,7 +4522,16 @@
               paymentMethod: txnRef ? `${paymentMethod} (${txnRef})` : paymentMethod,
               proofImage,
               status: 'PENDING',
-              timestampNpt: getKathmanduTimestamp()
+              timestampNpt: nowTs
+            });
+            draft.activityLog.unshift({
+              id: 'act_recsub_' + Date.now(),
+              category: 'RECEIPT_SUBMITTED',
+              title: `Payment submitted by ${user.name} (${paymentMethod})`,
+              amount: total,
+              actor: user.name,
+              timestampNpt: nowTs,
+              createdAt: Date.now()
             });
           }, 'Receipt submitted for Admin verification!');
 
@@ -4527,6 +4616,7 @@
           }
 
           const interestRate = type === 'EMERGENCY' ? Number(state.rules.emergencyInterestRate) || 2 : Number(state.rules.generalInterestRate) || 1;
+          const nowTs = getKathmanduTimestamp();
           const ok = await runWithButtonSaving(submitBtn, (draft) => {
             draft.loans.push({
               id: 'loan_' + Date.now(),
@@ -4539,7 +4629,16 @@
               interestRate,
               purpose,
               status: 'PENDING',
-              timestampNpt: getKathmanduTimestamp()
+              timestampNpt: nowTs
+            });
+            draft.activityLog.unshift({
+              id: 'act_loanreq_' + Date.now(),
+              category: 'LOAN_REQUESTED',
+              title: `${type === 'EMERGENCY' ? 'Emergency' : 'Normal'} loan applied by ${user.name}`,
+              amount: principal,
+              actor: user.name,
+              timestampNpt: nowTs,
+              createdAt: Date.now()
             });
           }, 'Loan application submitted for Admin approval!');
 
@@ -4571,7 +4670,12 @@
         csvBtn.onclick = () => {
           const mId = csvBtn.getAttribute('data-csv-member');
           const target = state.members.find((m) => m.id === mId) || user;
-          const rows = [['Date & Time', 'Type', 'Saving', 'Normal Prin', 'Normal Int', 'Emergency Prin', 'Emergency Int', 'Fine']];
+          const rows = [
+            [`${state.groupName} — Member Ledger Statement`],
+            [`Member: ${target.name} (@${target.username})`, `FY: ${getActiveFiscalYear()}`, `Generated: ${getKathmanduTimestamp()}`],
+            [],
+            ['Date & Time', 'Type', 'Saving', 'Normal Prin', 'Normal Int', 'Emergency Prin', 'Emergency Int', 'Fine']
+          ];
           state.receipts
             .filter((r) => r.memberId === target.id && r.status === 'VERIFIED' && !r.archivedInFiscalYear)
             .forEach((r) => {
@@ -4586,6 +4690,8 @@
                 r.fineAmount || 0
               ]);
             });
+          rows.push([]);
+          rows.push([`Note: This is a computer-generated ledger statement of ${state.groupName}. No physical signature is required.`]);
           const csvContent = rows.map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
           const a = document.createElement('a');
           a.href = URL.createObjectURL(new Blob([csvContent], { type: 'text/csv;charset=utf-8;' }));
@@ -4637,6 +4743,149 @@
         };
       }
 
+      document.querySelectorAll('[data-open-closure-detail]').forEach((btn) => {
+        btn.onclick = () => openClosureMemberDetailModal(btn.getAttribute('data-open-closure-detail'));
+      });
+
+      const homeQuickRemindBtn = document.getElementById('homeQuickRemindBtn');
+      if (homeQuickRemindBtn) {
+        homeQuickRemindBtn.onclick = async () => {
+          await postManualAiDuesReminder(user.name);
+          showToast('Reminder posted to Community & Notifications!', 'success');
+          render();
+        };
+      }
+
+      // Community Tab Handlers
+      const markAllReadBtn = document.getElementById('markAllReadBtn');
+      if (markAllReadBtn) {
+        markAllReadBtn.onclick = async () => {
+          const ok = await runWithButtonSaving(markAllReadBtn, (draft) => {
+            (draft.notifications || []).forEach((n) => {
+              if (n.targetUserId === 'ALL' || n.targetUserId === user.id) {
+                if (!Array.isArray(n.readBy)) n.readBy = [];
+                if (!n.readBy.includes(user.id)) n.readBy.push(user.id);
+              }
+            });
+          }, 'All alerts marked as read.');
+          if (ok) render();
+        };
+      }
+
+      const postCatSel = document.getElementById('postCategorySelect');
+      if (postCatSel) {
+        postCatSel.onchange = () => {
+          const pollBox = document.getElementById('pollOptionsContainer');
+          if (pollBox) {
+            pollBox.classList.toggle('hidden', postCatSel.value !== 'POLL');
+          }
+        };
+      }
+
+      const postDocInp = document.getElementById('postDocFile');
+      if (postDocInp) {
+        postDocInp.onchange = async (e) => {
+          const file = e.target.files[0];
+          if (!file) return;
+          const isImg = file.type && file.type.startsWith('image/');
+          const dataUrl = isImg ? await compressImageFile(file, 640) : await new Promise((res) => {
+            const reader = new FileReader();
+            reader.onload = (ev) => res(ev.target.result || '');
+            reader.onerror = () => res('');
+            reader.readAsDataURL(file);
+          });
+          if (!dataUrl || dataUrl.length > 750000) {
+            showToast('Attachment is too large for cloud storage.', 'error');
+            postDocInp.value = '';
+            return;
+          }
+          state.pendingPostAttachment = { name: file.name, type: file.type || 'application/octet-stream', dataUrl };
+          const box = document.getElementById('postDocPreviewBox');
+          const nameEl = document.getElementById('postDocPreviewName');
+          if (box && nameEl) {
+            nameEl.textContent = `📎 ${file.name}`;
+            box.classList.remove('hidden');
+          }
+        };
+      }
+
+      const postDocClearBtn = document.getElementById('postDocClearBtn');
+      if (postDocClearBtn) {
+        postDocClearBtn.onclick = () => {
+          state.pendingPostAttachment = null;
+          const inp = document.getElementById('postDocFile');
+          const box = document.getElementById('postDocPreviewBox');
+          if (inp) inp.value = '';
+          if (box) box.classList.add('hidden');
+        };
+      }
+
+      const postForm = document.getElementById('communityPostForm');
+      if (postForm) {
+        postForm.onsubmit = async (e) => {
+          e.preventDefault();
+          const submitBtn = e.target.querySelector('button[type="submit"]');
+          const category = document.getElementById('postCategorySelect')?.value || 'UPDATE';
+          const title = document.getElementById('postTitleInput')?.value.trim() || '';
+          const body = document.getElementById('postBodyInput')?.value.trim() || '';
+          if (!title || !body) return;
+          const pollOptions = [];
+          if (category === 'POLL') {
+            const o1 = (document.getElementById('pollOpt1')?.value || '').trim();
+            const o2 = (document.getElementById('pollOpt2')?.value || '').trim();
+            if (o1) pollOptions.push({ id: 'opt1_' + Date.now(), label: o1, votes: [] });
+            if (o2) pollOptions.push({ id: 'opt2_' + Date.now(), label: o2, votes: [] });
+          }
+          const attachment = state.pendingPostAttachment || null;
+          const nowTs = getKathmanduTimestamp();
+          const ok = await runWithButtonSaving(submitBtn, (draft) => {
+            draft.posts.unshift({
+              id: 'post_' + Date.now(),
+              authorId: user.id,
+              category,
+              title,
+              body,
+              attachment,
+              pollOptions,
+              reactions: { '👍': [], '🙏': [], '🎉': [] },
+              comments: [],
+              timestampNpt: nowTs
+            });
+          }, 'Announcement posted!');
+          if (ok) {
+            state.pendingPostAttachment = null;
+            render();
+          }
+        };
+      }
+
+      document.querySelectorAll('[data-react-post]').forEach((btn) => {
+        btn.onclick = async () => {
+          const pId = btn.getAttribute('data-react-post');
+          const em = btn.getAttribute('data-react-em');
+          const ok = await commitCloudMutation((draft) => {
+            const post = draft.posts.find((p) => p.id === pId);
+            if (!post) return;
+            if (!post.reactions) post.reactions = {};
+            if (!Array.isArray(post.reactions[em])) post.reactions[em] = [];
+            const idx = post.reactions[em].indexOf(user.id);
+            if (idx >= 0) post.reactions[em].splice(idx, 1);
+            else post.reactions[em].push(user.id);
+          });
+          if (ok) render();
+        };
+      });
+
+      document.querySelectorAll('[data-delete-post]').forEach((btn) => {
+        btn.onclick = async () => {
+          const pId = btn.getAttribute('data-delete-post');
+          const ok = await runWithButtonSaving(btn, (draft) => {
+            draft.posts = draft.posts.filter((p) => p.id !== pId);
+          }, 'Post deleted.');
+          if (ok) render();
+        };
+      });
+
       // Admin Sub-Tabs & Approvals (Works in both Demo Mode & Live Firestore)
       document.querySelectorAll('[data-admintab]').forEach((btn) => {
         btn.onclick = () => {
@@ -4658,6 +4907,20 @@
         btn.onclick = async () => {
           const recId = btn.getAttribute('data-approve-rec');
           const ok = await verifyReceiptAtomically(btn, recId, user);
+          if (ok) render();
+        };
+      });
+
+      document.querySelectorAll('[data-reject-rec]').forEach((btn) => {
+        btn.onclick = async () => {
+          const recId = btn.getAttribute('data-reject-rec');
+          const ok = await runWithButtonSaving(btn, (draft) => {
+            const rec = draft.receipts.find((r) => r.id === recId);
+            if (!rec) return;
+            rec.status = 'REJECTED';
+            rec.reviewedBy = user.name;
+            rec.reviewedAt = getKathmanduTimestamp();
+          }, 'Receipt rejected.');
           if (ok) render();
         };
       });
@@ -5420,7 +5683,8 @@
               title: `Group Income: ${title}`,
               amount,
               actor: user.name,
-              timestampNpt: getKathmanduTimestamp()
+              timestampNpt: getKathmanduTimestamp(),
+              createdAt: Date.now()
             });
           }, 'Shared income added!');
           if (ok) render();
@@ -5449,7 +5713,8 @@
               title: `Group Expense: ${title}`,
               amount: -amount,
               actor: user.name,
-              timestampNpt: getKathmanduTimestamp()
+              timestampNpt: getKathmanduTimestamp(),
+              createdAt: Date.now()
             });
           }, 'Shared expense recorded!');
           if (ok) render();
@@ -5467,6 +5732,7 @@
             return;
           }
           const payload = {
+            documentNote: `This is a computer-generated backup copy of the ledger for ${state.groupName}. Generated on ${getKathmanduTimestamp()}. No physical signature is required.`,
             groupName: state.groupName,
             groupSubtitle: state.groupSubtitle,
             rules: state.rules,
