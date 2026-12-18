@@ -1055,6 +1055,33 @@
               if (matched) {
                 state.currentUserId = matched.id;
                 state.activeTab = 'home';
+
+                const welcomeDraft = postFirstLoginWelcome(matched);
+                if (welcomeDraft) {
+                  await commitCloudMutation((draft) => {
+                    const target = draft.members.find((m) => m.id === matched.id);
+                    if (target) target.welcomed = true;
+                    draft.posts = welcomeDraft.posts;
+                  });
+                }
+
+                const sessionLogKey = `nabhs_login_logged_${matched.id}`;
+                if (!sessionStorage.getItem(sessionLogKey)) {
+                  sessionStorage.setItem(sessionLogKey, '1');
+                  const clientNet = await fetchClientIpAddress();
+                  await recordLoginEventToCloud(
+                    buildLoginLogEntry({
+                      memberId: matched.id,
+                      memberName: matched.name,
+                      email: googleSignedInEmail,
+                      method: 'Session Resume',
+                      status: 'SUCCESS',
+                      attempts: 1,
+                      ip: clientNet.ip,
+                      location: clientNet.location
+                    })
+                  );
+                }
               }
             }
             render();
@@ -4215,24 +4242,51 @@
           }
           const hashed = await hashPin(pin);
           const adminId = 'mem_admin_' + Date.now();
+          const newAdmin = {
+            id: adminId,
+            name,
+            username,
+            email,
+            phone: '',
+            role: 'ADMIN',
+            active: true,
+            pin: hashed,
+            joinedBs: getCurrentBsDateStr(),
+            welcomed: false,
+            createdAt: Date.now()
+          };
           const ok = await runWithButtonSaving(submitBtn, (draft) => {
-            draft.members.push({
-              id: adminId,
-              name,
-              username,
-              email,
-              phone: '',
-              role: 'ADMIN',
-              active: true,
-              pin: hashed,
-              joinedBs: getCurrentBsDateStr(),
-              welcomed: true,
-              createdAt: Date.now()
+            draft.members.push(newAdmin);
+            draft.posts.unshift({
+              id: 'welcome_' + adminId,
+              authorId: 'AI_BOT',
+              category: 'UPDATE',
+              title: `🎉 Welcome ${name} to ${draft.groupName}!`,
+              body: `Warm welcome to Primary Admin ${name} (@${username})! Wishing you prosperity and smart savings with our cooperative family. 🙏`,
+              reactions: { '👍': [], '🙏': [], '🎉': [] },
+              pollOptions: [],
+              comments: [],
+              timestampNpt: getKathmanduTimestamp()
             });
+            const added = draft.members.find((m) => m.id === adminId);
+            if (added) added.welcomed = true;
           }, `Primary Admin ${name} created!`);
           if (ok) {
             state.currentUserId = adminId;
             state.activeTab = 'home';
+            const clientNet = await fetchClientIpAddress();
+            await recordLoginEventToCloud(
+              buildLoginLogEntry({
+                memberId: adminId,
+                memberName: name,
+                email,
+                method: 'Primary Admin Setup',
+                status: 'SUCCESS',
+                attempts: 1,
+                ip: clientNet.ip,
+                location: clientNet.location
+              })
+            );
             render();
           }
         };
@@ -5892,6 +5946,85 @@
           e.preventDefault();
           e.stopPropagation();
           openAiAssistantModal(user);
+        }
+        return;
+      }
+
+      // Interactive Cooperative Fund Overview donut chart & legend slices
+      const sliceEl = e.target.closest('[data-infographic-slice]');
+      if (sliceEl) {
+        const slice = sliceEl.getAttribute('data-infographic-slice');
+        const summary = computeFinancialSummary();
+        const total = Math.max(1, Number(summary.totalGroupFund) || 1);
+        const pct = (v) => Math.round((Math.max(0, Number(v) || 0) / total) * 100);
+        const activeLoans = (state.loans || []).filter(
+          (l) => l.status === 'DISBURSED' && (Number(l.remainingPrincipal) || 0) > 0
+        );
+
+        let title = '';
+        let badgeColor = '';
+        let bodyHtml = '';
+
+        if (slice === 'cash') {
+          title = `💵 ${t('availableCashBank')}`;
+          badgeColor = 'bg-emerald-50 border-emerald-200 text-emerald-800';
+          bodyHtml = `
+            <div class="p-3 rounded-2xl ${badgeColor} border flex items-center justify-between">
+              <span class="font-bold">${pct(summary.availableLiquidity)}% of Total Fund</span>
+              <span class="text-base font-extrabold">${formatRs(summary.availableLiquidity)}</span>
+            </div>
+            <div class="space-y-1.5 text-[11px] text-slate-600">
+              <div class="flex justify-between"><span>Total Verified Saving</span><b class="text-slate-900">${formatRs(summary.totalVerifiedSaving)}</b></div>
+              <div class="flex justify-between"><span>Net Profit Pool</span><b class="text-emerald-700">+${formatRs(summary.incomePool.netProfitPool)}</b></div>
+              <div class="flex justify-between"><span>Total Loans Disbursed (Rem.)</span><b class="text-rose-600">-${formatRs(summary.totalLoanReceivable)}</b></div>
+            </div>
+          `;
+        } else if (slice === 'normal' || slice === 'emergency') {
+          const isEmg = slice === 'emergency';
+          const filtered = activeLoans.filter((l) => (isEmg ? l.type === 'EMERGENCY' : l.type !== 'EMERGENCY'));
+          const amt = isEmg ? summary.emergencyLoanReceivable : summary.normalLoanReceivable;
+          title = isEmg ? `⚡ ${t('emergencyLoanInv')}` : `🏦 ${t('normalLoanInv')}`;
+          badgeColor = isEmg ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-indigo-50 border-indigo-200 text-indigo-800';
+          bodyHtml = `
+            <div class="p-3 rounded-2xl ${badgeColor} border flex items-center justify-between">
+              <span class="font-bold">${pct(amt)}% of Total Fund</span>
+              <span class="text-base font-extrabold">${formatRs(amt)}</span>
+            </div>
+            <p class="text-[10px] font-extrabold text-slate-500 uppercase pt-1">Active Borrowers (${toLocalizedDigits(filtered.length)})</p>
+            ${
+              filtered.length === 0
+                ? `<p class="text-center text-slate-400 py-3">No active ${isEmg ? 'emergency' : 'normal'} loans right now.</p>`
+                : `<div class="space-y-1.5 max-h-52 overflow-y-auto">
+                    ${filtered
+                      .map((l) => {
+                        const m = state.members.find((x) => x.id === l.memberId) || { name: 'Member' };
+                        return `
+                          <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between">
+                            <div class="min-w-0">
+                              <p class="font-extrabold text-slate-900 truncate">${escapeHtml(m.name)}</p>
+                              <p class="text-[10px] text-slate-500">${toLocalizedDigits(l.installmentsPaid || 0)}/${toLocalizedDigits(l.installmentsTotal || 1)} inst · ${escapeHtml(l.purpose || '')}</p>
+                            </div>
+                            <b class="${isEmg ? 'text-rose-600' : 'text-indigo-700'} shrink-0">${formatRs(l.remainingPrincipal)}</b>
+                          </div>
+                        `;
+                      })
+                      .join('')}
+                  </div>`
+            }
+          `;
+        }
+
+        if (title) {
+          e.preventDefault();
+          openModal(`
+            <div class="space-y-3 text-xs">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 class="text-base font-extrabold text-slate-900">${title}</h3>
+                <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
+              </div>
+              ${bodyHtml}
+            </div>
+          `);
         }
         return;
       }
