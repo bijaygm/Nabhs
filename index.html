@@ -1127,6 +1127,7 @@
         syncCollection('notifications', state.notifications, draft.notifications);
         syncCollection('cycleClosures', state.cycleClosures, draft.cycleClosures);
         syncCollection('activityLog', state.activityLog, draft.activityLog);
+        syncCollection('loginLogs', state.loginLogs, draft.loginLogs);
 
         // Keep member_emails security index synchronized (only for Admin/Co-Admin or self-index)
         if (actorCanWriteGroup) {
@@ -2314,7 +2315,7 @@
 
       const myReceipts = state.receipts.filter((r) => r.memberId === user.id).slice().reverse();
       const myLoansAll = state.loans.filter((l) => l.memberId === user.id).slice().reverse();
-      const recPageSize = 5;
+      const recPageSize = 10;
       const recTotalPages = Math.max(1, Math.ceil(myReceipts.length / recPageSize));
       const recCurrentPage = Math.min(state.pipelineReceiptPage || 1, recTotalPages);
       const pagedReceipts = myReceipts.slice((recCurrentPage - 1) * recPageSize, recCurrentPage * recPageSize);
@@ -2630,7 +2631,7 @@
         return { ...entry, runningSaving };
       }).reverse();
 
-      const pageSize = 8;
+      const pageSize = 10;
       const totalPages = Math.max(1, Math.ceil(entriesWithBalance.length / pageSize));
       const curPage = Math.min(state.ledgerAllPage || 1, totalPages);
       const pagedEntries = entriesWithBalance.slice((curPage - 1) * pageSize, curPage * pageSize);
@@ -5123,6 +5124,249 @@
         settingsAdjBtn.onclick = () => {
           const firstMember = state.members.find((m) => m.active);
           if (firstMember) openDirectAdjustModal(firstMember.id, user);
+        };
+      }
+
+      // Admin -> Members List Handlers
+      const openAddMemberBtn = document.getElementById('openAddMemberBtn');
+      if (openAddMemberBtn) {
+        openAddMemberBtn.onclick = () => {
+          openModal(`
+            <div class="space-y-3 text-xs">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 class="text-base font-extrabold text-slate-900">➕ Add New Member</h3>
+                <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
+              </div>
+              <form id="addMemberModalForm" class="space-y-2.5">
+                <input id="newMemName" type="text" placeholder="Full Name" class="w-full p-2.5 rounded-xl border border-slate-200 font-bold" required />
+                <input id="newMemUser" type="text" placeholder="Username (e.g. sita)" class="w-full p-2.5 rounded-xl border border-slate-200 font-bold" required />
+                <input id="newMemEmail" type="email" placeholder="Email Address" class="w-full p-2.5 rounded-xl border border-slate-200" required />
+                <input id="newMemPhone" type="text" placeholder="Phone Number (optional)" class="w-full p-2.5 rounded-xl border border-slate-200" />
+                <input id="newMemDobBs" type="text" placeholder="DOB in BS (YYYY-MM-DD, optional)" class="w-full p-2.5 rounded-xl border border-slate-200" />
+                <select id="newMemRole" class="w-full p-2.5 rounded-xl border border-slate-200 font-bold">
+                  <option value="MEMBER">MEMBER</option>
+                  <option value="CO_ADMIN">CO_ADMIN</option>
+                  ${user.role === 'ADMIN' ? '<option value="ADMIN">ADMIN</option>' : ''}
+                </select>
+                <button type="submit" class="w-full py-3 rounded-2xl btn-primary-grad text-white font-extrabold">Add Member</button>
+              </form>
+            </div>
+          `);
+          document.getElementById('addMemberModalForm').onsubmit = async (e) => {
+            e.preventDefault();
+            const submitBtn = e.target.querySelector('button[type="submit"]');
+            const name = document.getElementById('newMemName').value.trim();
+            const username = document.getElementById('newMemUser').value.trim().toLowerCase().replace(/^@/, '');
+            const email = document.getElementById('newMemEmail').value.trim().toLowerCase();
+            const phone = document.getElementById('newMemPhone').value.trim();
+            const dobBs = document.getElementById('newMemDobBs').value.trim();
+            const role = document.getElementById('newMemRole').value;
+            if (!name || !username || !email) return;
+            if (user.role !== 'ADMIN' && role === 'ADMIN') {
+              showToast('Only the Primary Admin can add an Admin account.', 'error');
+              return;
+            }
+            const exists = state.members.some(
+              (m) => String(m.email || '').trim().toLowerCase() === email || String(m.username || '').trim().toLowerCase() === username
+            );
+            if (exists) {
+              showToast('A member with this email or username already exists.', 'error');
+              return;
+            }
+            const newId = 'mem_' + Date.now();
+            const ok = await runWithButtonSaving(submitBtn, (draft) => {
+              draft.members.push({
+                id: newId,
+                name,
+                username,
+                email,
+                phone,
+                dobBs,
+                birthdayBs: /^\d{4}-\d{2}-\d{2}$/.test(dobBs) ? dobBs.slice(5, 10) : '',
+                role,
+                active: true,
+                joinedBs: getCurrentBsDateStr(),
+                welcomed: false,
+                createdAt: Date.now()
+              });
+            }, `${name} added to the cooperative!`);
+            if (ok) {
+              closeModal();
+              render();
+            }
+          };
+        };
+      }
+
+      document.querySelectorAll('[data-role-member]').forEach((sel) => {
+        sel.onchange = async () => {
+          const mId = sel.getAttribute('data-role-member');
+          const nextRole = sel.value;
+          const target = state.members.find((m) => m.id === mId);
+          if (!target) return;
+          if (user.role !== 'ADMIN') {
+            showToast('Only the Primary Admin can change member roles.', 'error');
+            sel.value = target.role;
+            return;
+          }
+          const ok = await commitCloudMutation((draft) => {
+            const m = draft.members.find((x) => x.id === mId);
+            if (m) m.role = nextRole;
+          }, `${target.name}'s role updated to ${nextRole}.`);
+          if (ok) render();
+          else sel.value = target.role;
+        };
+      });
+
+      document.querySelectorAll('[data-edit-member]').forEach((btn) => {
+        btn.onclick = () => {
+          const mId = btn.getAttribute('data-edit-member');
+          const target = state.members.find((m) => m.id === mId);
+          if (!target || !canManageTargetMember(user, target)) {
+            showToast('You do not have permission to edit this member.', 'error');
+            return;
+          }
+          openModal(`
+            <div class="space-y-3 text-xs">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 class="text-base font-extrabold text-slate-900">✏️ Edit Member</h3>
+                <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
+              </div>
+              <form id="editMemberModalForm" class="space-y-2.5">
+                <input id="editMemName" type="text" value="${escapeHtml(target.name)}" placeholder="Full Name" class="w-full p-2.5 rounded-xl border border-slate-200 font-bold" required />
+                <input id="editMemEmail" type="email" value="${escapeHtml(target.email || '')}" placeholder="Email Address" class="w-full p-2.5 rounded-xl border border-slate-200" required />
+                <input id="editMemPhone" type="text" value="${escapeHtml(target.phone || '')}" placeholder="Phone Number" class="w-full p-2.5 rounded-xl border border-slate-200" />
+                <input id="editMemDobBs" type="text" value="${escapeHtml(target.dobBs || '')}" placeholder="DOB in BS (YYYY-MM-DD)" class="w-full p-2.5 rounded-xl border border-slate-200" />
+                <label class="flex items-center gap-2 font-bold text-slate-700 pt-1">
+                  <input id="editMemActive" type="checkbox" ${target.active ? 'checked' : ''} />
+                  <span>Active Cooperative Member</span>
+                </label>
+                <button type="submit" class="w-full py-3 rounded-2xl btn-primary-grad text-white font-extrabold">Save Member Changes</button>
+              </form>
+            </div>
+          `);
+          document.getElementById('editMemberModalForm').onsubmit = async (e) => {
+            e.preventDefault();
+            const submitBtn = e.target.querySelector('button[type="submit"]');
+            const nextName = document.getElementById('editMemName').value.trim();
+            const nextEmail = document.getElementById('editMemEmail').value.trim().toLowerCase();
+            const nextPhone = document.getElementById('editMemPhone').value.trim();
+            const nextDobBs = document.getElementById('editMemDobBs').value.trim();
+            const nextActive = document.getElementById('editMemActive').checked;
+            if (!nextName || !nextEmail) return;
+            const ok = await runWithButtonSaving(submitBtn, (draft) => {
+              const m = draft.members.find((x) => x.id === mId);
+              if (!m) return;
+              m.name = nextName;
+              m.email = nextEmail;
+              m.phone = nextPhone;
+              m.dobBs = nextDobBs;
+              if (/^\d{4}-\d{2}-\d{2}$/.test(nextDobBs)) m.birthdayBs = nextDobBs.slice(5, 10);
+              m.active = nextActive;
+              m.updatedAt = Date.now();
+            }, 'Member details updated!');
+            if (ok) {
+              closeModal();
+              render();
+            }
+          };
+        };
+      });
+
+      document.querySelectorAll('[data-impersonate-member]').forEach((btn) => {
+        btn.onclick = () => {
+          const mId = btn.getAttribute('data-impersonate-member');
+          const target = state.members.find((m) => m.id === mId && m.active);
+          if (!target || !canManageTargetMember(user, target)) {
+            showToast('Cannot view as this member.', 'error');
+            return;
+          }
+          state.adminOriginalUserId = user.id;
+          state.currentUserId = target.id;
+          state.activeTab = 'home';
+          showToast(`Viewing app as ${target.name}`, 'info');
+          render();
+        };
+      });
+
+      document.querySelectorAll('[data-reset-pin-member]').forEach((btn) => {
+        btn.onclick = async () => {
+          const mId = btn.getAttribute('data-reset-pin-member');
+          const target = state.members.find((m) => m.id === mId);
+          if (!target || !target.email) {
+            showToast('Member does not have a valid email address.', 'error');
+            return;
+          }
+          try {
+            getFirebaseAppInstance();
+            await firebase.auth().sendPasswordResetEmail(target.email.trim().toLowerCase());
+            showToast(`Password reset email sent to ${target.email}!`, 'success');
+          } catch (err) {
+            showToast(`Reset email failed: ${err && err.message ? err.message : 'Check Firebase Auth'}`, 'error');
+          }
+        };
+      });
+
+      document.querySelectorAll('[data-delete-member]').forEach((btn) => {
+        btn.onclick = () => {
+          if (user.role !== 'ADMIN') {
+            showToast('Only the Primary Admin can delete members.', 'error');
+            return;
+          }
+          const mId = btn.getAttribute('data-delete-member');
+          const target = state.members.find((m) => m.id === mId);
+          if (!target || target.id === user.id) return;
+          openModal(`
+            <div class="space-y-3 text-xs">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 class="text-base font-extrabold text-rose-700">🗑️ Delete Member</h3>
+                <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
+              </div>
+              <p class="text-slate-600">Are you sure you want to remove <b>${escapeHtml(target.name)}</b> (@${escapeHtml(target.username)}) from the cooperative members list?</p>
+              <button id="confirmDeleteMemberBtn" type="button" class="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold">Confirm Delete Member</button>
+            </div>
+          `);
+          document.getElementById('confirmDeleteMemberBtn').onclick = async (e) => {
+            const ok = await runWithButtonSaving(e.currentTarget, (draft) => {
+              draft.members = draft.members.filter((m) => m.id !== mId);
+            }, `${target.name} removed.`);
+            if (ok) {
+              closeModal();
+              render();
+            }
+          };
+        };
+      });
+
+      document.querySelectorAll('[data-login-log-page]').forEach((btn) => {
+        btn.onclick = () => {
+          state.loginLogPage = Number(btn.getAttribute('data-login-log-page')) || 1;
+          render();
+        };
+      });
+
+      const clearLogsHandler = async (btn) => {
+        if (user.role !== 'ADMIN') return;
+        const ok = await runWithButtonSaving(btn, (draft) => {
+          draft.loginLogs = [];
+        }, 'Login logs cleared.');
+        if (ok) {
+          state.loginLogPage = 1;
+          render();
+        }
+      };
+
+      const clearLogsBtn = document.getElementById('clearLoginLogsBtn');
+      if (clearLogsBtn) clearLogsBtn.onclick = () => clearLogsHandler(clearLogsBtn);
+
+      const clearSettingsLogsBtn = document.getElementById('clearSettingsLoginLogsBtn');
+      if (clearSettingsLogsBtn) clearSettingsLogsBtn.onclick = () => clearLogsHandler(clearSettingsLogsBtn);
+
+      const toggleSettingsLoginLogBtn = document.getElementById('toggleSettingsLoginLogBtn');
+      if (toggleSettingsLoginLogBtn) {
+        toggleSettingsLoginLogBtn.onclick = () => {
+          state.settingsLoginLogExpanded = !state.settingsLoginLogExpanded;
+          render();
         };
       }
 
