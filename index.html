@@ -481,6 +481,27 @@
     function formatLocalizedText(text) {
       let s = String(text ?? '');
       if (isNepaliLang()) {
+        const phraseMap = [
+          ['Monthly Saving Reminder', 'मासिक बचत सम्झना'],
+          ['Monthly Payments Open!', 'मासिक भुक्तानी खुला!'],
+          ['Meeting Reminder: 7 Days Left', 'बैठक सम्झना: ७ दिन बाँकी'],
+          ['Meeting Reminder: Tomorrow', 'बैठक सम्झना: भोलि'],
+          ['Meeting Today!', 'आज बैठक छ!'],
+          ['Happy Nepali New Year!', 'नेपाली नयाँ वर्षको शुभकामना!'],
+          ['Happy Dashain (Vijaya Dashami)', 'बडादशैंको हार्दिक शुभकामना!'],
+          ['Happy Tihar (Deepawali)', 'शुभ दीपावली (तिहार) को शुभकामना!'],
+          ['Happy Holi (Fagu Purnima)', 'फागु पूर्णिमा (होली) को शुभकामना!'],
+          ['Happy Birthday,', 'जन्मदिनको हार्दिक शुभकामना,'],
+          ['Namaste members!', 'नमस्ते सदस्यज्यूहरू!'],
+          ['Warm welcome to', 'हार्दिक स्वागत छ'],
+          ['This is a friendly reminder to submit your monthly saving', 'कृपया आफ्नो मासिक बचत रकम बुझाउन हुन हार्दिक अनुरोध छ'],
+          ['Thank you for your timely cooperation!', 'तपाईंको समयमै सहयोगको लागि धन्यवाद!'],
+          ['Please upload your payment receipt in the Pay/Loan tab.', 'कृपया भुक्तानी/ऋण ट्याबमा आफ्नो रसिद अपलोड गर्नुहोला।'],
+          ['Votes', 'मत']
+        ];
+        phraseMap.forEach(([en, np]) => {
+          s = s.replace(new RegExp(en.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), np);
+        });
         Object.entries(EN_TO_NP_MONTH_MAP).forEach(([en, np]) => {
           s = s.replace(new RegExp(`\\b${en}\\b`, 'gi'), np);
         });
@@ -3139,7 +3160,7 @@
           }
           ${
             (state.posts || []).length > limit
-              ? `<button id="loadMorePostsBtn" type="button" class="w-full py-2.5 rounded-2xl bg-white border border-slate-200 text-indigo-700 font-extrabold text-xs">Load Older Posts</button>`
+              ? `<button id="loadMorePostsBtn" type="button" class="w-full py-2.5 rounded-2xl bg-white border border-slate-200 hover:bg-slate-50 text-indigo-700 font-extrabold text-xs">${isNepaliLang() ? 'थप पुराना पोस्टहरू हेर्नुहोस्' : 'Load Older Posts'}</button>`
               : ''
           }
         </div>
@@ -3534,9 +3555,9 @@
                             <p class="text-[10px] text-slate-500">${isNepaliLang() ? 'विस्तार गर्न थिच्नुहोस् · पृष्ठ अनुसार लगइन विवरण' : 'Tap to expand · Paginated sign-in audit history'}</p>
                           </div>
                         </div>
-                        <span class="w-7 h-7 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center font-extrabold text-[11px] transition-transform ${
-                          state.settingsLoginLogExpanded ? 'rotate-180 bg-indigo-100 text-indigo-800' : ''
-                        }">▼</span>
+                        <span class="w-7 h-7 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center font-extrabold text-sm transition ${
+                          state.settingsLoginLogExpanded ? 'bg-indigo-100 text-indigo-800' : ''
+                        }">${state.settingsLoginLogExpanded ? '−' : '+'}</span>
                       </button>
                       ${
                         state.settingsLoginLogExpanded
@@ -3719,12 +3740,15 @@
             </div>
             <button type="submit" class="w-full py-3 rounded-2xl bg-gradient-to-r from-[#5b21b6] to-[#6d28d9] text-white font-bold">Save Profile</button>
           </form>
-          <button id="logoutBtn" type="button" class="w-full py-2.5 px-4 rounded-full bg-rose-600 hover:bg-rose-700 active:scale-[0.98] text-white font-extrabold flex items-center justify-between shadow-sm transition cursor-pointer">
-            <span class="flex items-center gap-2"><span>🚪</span><span>Sign Out</span></span>
-            <span class="w-10 h-5 rounded-full bg-rose-800/70 p-0.5 flex items-center justify-end">
-              <span class="w-4 h-4 rounded-full bg-white shadow-sm"></span>
-            </span>
-          </button>
+          <div class="pt-2 flex flex-col items-center justify-center gap-1.5">
+            <button id="logoutBtn" type="button" title="Sign Out" aria-label="Sign Out" class="w-14 h-14 rounded-full bg-gradient-to-b from-rose-500 to-rose-700 hover:from-rose-600 hover:to-rose-800 active:scale-95 text-white shadow-lg shadow-rose-500/30 border-2 border-rose-300/60 flex items-center justify-center transition cursor-pointer">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" class="w-7 h-7">
+                <path d="M12 2v10"></path>
+                <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
+              </svg>
+            </button>
+            <span class="text-[11px] font-extrabold text-rose-600">Sign Out</span>
+          </div>
         </div>
       `);
 
@@ -4605,9 +4629,13 @@
         };
       });
 
-      document.querySelectorAll('[data-open-closure-detail]').forEach((btn) => {
-        btn.onclick = () => openClosureMemberDetailModal(btn.getAttribute('data-open-closure-detail'));
-      });
+      const loadMorePostsBtn = document.getElementById('loadMorePostsBtn');
+      if (loadMorePostsBtn) {
+        loadMorePostsBtn.onclick = () => {
+          state.communityPostsLimit = (Number(state.communityPostsLimit) || 10) + 10;
+          render();
+        };
+      }
 
       // Admin Sub-Tabs & Approvals (Works in both Demo Mode & Live Firestore)
       document.querySelectorAll('[data-admintab]').forEach((btn) => {
@@ -5599,6 +5627,115 @@
           e.stopPropagation();
           openAiAssistantModal(user);
         }
+        return;
+      }
+
+      // Global delegated handlers for Admin -> Members List actions
+      const editMemBtn = e.target.closest('[data-edit-member]');
+      if (editMemBtn) {
+        const user = getCurrentUser();
+        const mId = editMemBtn.getAttribute('data-edit-member');
+        const target = state.members.find((m) => m.id === mId);
+        if (!user || !target || !canManageTargetMember(user, target)) {
+          showToast('You do not have permission to edit this member.', 'error');
+          return;
+        }
+        e.preventDefault();
+        openModal(`
+          <div class="space-y-3 text-xs">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 class="text-base font-extrabold text-slate-900">✏️ Edit Member</h3>
+              <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
+            </div>
+            <form id="editMemberModalForm" class="space-y-2.5">
+              <input id="editMemName" type="text" value="${escapeHtml(target.name)}" placeholder="Full Name" class="w-full p-2.5 rounded-xl border border-slate-200 font-bold" required />
+              <input id="editMemEmail" type="email" value="${escapeHtml(target.email || '')}" placeholder="Email Address" class="w-full p-2.5 rounded-xl border border-slate-200" required />
+              <input id="editMemPhone" type="text" value="${escapeHtml(target.phone || '')}" placeholder="Phone Number" class="w-full p-2.5 rounded-xl border border-slate-200" />
+              <input id="editMemDobBs" type="text" value="${escapeHtml(target.dobBs || '')}" placeholder="DOB in BS (YYYY-MM-DD)" class="w-full p-2.5 rounded-xl border border-slate-200" />
+              <label class="flex items-center gap-2 font-bold text-slate-700 pt-1">
+                <input id="editMemActive" type="checkbox" ${target.active ? 'checked' : ''} />
+                <span>Active Cooperative Member</span>
+              </label>
+              <button type="submit" class="w-full py-3 rounded-2xl btn-primary-grad text-white font-extrabold">Save Member Changes</button>
+            </form>
+          </div>
+        `);
+        document.getElementById('editMemberModalForm').onsubmit = async (ev) => {
+          ev.preventDefault();
+          const submitBtn = ev.target.querySelector('button[type="submit"]');
+          const nextName = document.getElementById('editMemName').value.trim();
+          const nextEmail = document.getElementById('editMemEmail').value.trim().toLowerCase();
+          const nextPhone = document.getElementById('editMemPhone').value.trim();
+          const nextDobBs = document.getElementById('editMemDobBs').value.trim();
+          const nextActive = document.getElementById('editMemActive').checked;
+          if (!nextName || !nextEmail) return;
+          const ok = await runWithButtonSaving(submitBtn, (draft) => {
+            const m = draft.members.find((x) => x.id === mId);
+            if (!m) return;
+            m.name = nextName;
+            m.email = nextEmail;
+            m.phone = nextPhone;
+            m.dobBs = nextDobBs;
+            if (/^\d{4}-\d{2}-\d{2}$/.test(nextDobBs)) m.birthdayBs = nextDobBs.slice(5, 10);
+            m.active = nextActive;
+            m.updatedAt = Date.now();
+          }, 'Member details updated!');
+          if (ok) {
+            closeModal();
+            render();
+          }
+        };
+        return;
+      }
+
+      const impMemBtn = e.target.closest('[data-impersonate-member]');
+      if (impMemBtn) {
+        const user = getCurrentUser();
+        const mId = impMemBtn.getAttribute('data-impersonate-member');
+        const target = state.members.find((m) => m.id === mId && m.active);
+        if (!user || !target || !canManageTargetMember(user, target)) {
+          showToast('Cannot view as this member.', 'error');
+          return;
+        }
+        e.preventDefault();
+        state.adminOriginalUserId = user.id;
+        state.currentUserId = target.id;
+        state.activeTab = 'home';
+        showToast(`Viewing app as ${target.name}`, 'info');
+        render();
+        return;
+      }
+
+      const delMemBtn = e.target.closest('[data-delete-member]');
+      if (delMemBtn) {
+        const user = getCurrentUser();
+        if (!user || user.role !== 'ADMIN') {
+          showToast('Only the Primary Admin can delete members.', 'error');
+          return;
+        }
+        const mId = delMemBtn.getAttribute('data-delete-member');
+        const target = state.members.find((m) => m.id === mId);
+        if (!target || target.id === user.id) return;
+        e.preventDefault();
+        openModal(`
+          <div class="space-y-3 text-xs">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 class="text-base font-extrabold text-rose-700">🗑️ Delete Member</h3>
+              <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
+            </div>
+            <p class="text-slate-600">Are you sure you want to remove <b>${escapeHtml(target.name)}</b> (@${escapeHtml(target.username)}) from the cooperative members list?</p>
+            <button id="confirmDeleteMemberBtn" type="button" class="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold">Confirm Delete Member</button>
+          </div>
+        `);
+        document.getElementById('confirmDeleteMemberBtn').onclick = async (ev) => {
+          const ok = await runWithButtonSaving(ev.currentTarget, (draft) => {
+            draft.members = draft.members.filter((m) => m.id !== mId);
+          }, `${target.name} removed.`);
+          if (ok) {
+            closeModal();
+            render();
+          }
+        };
         return;
       }
     });
