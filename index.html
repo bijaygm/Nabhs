@@ -1811,18 +1811,25 @@
 
         await batch.commit();
 
-        const actorAfterRecord = getCurrentUser();
-        if (actorAfterRecord && actorAfterRecord.role === 'ADMIN') {
-          if (!Array.isArray(state.loginLogs)) state.loginLogs = [];
-          entriesToWrite.forEach((item) => {
-            if (!state.loginLogs.some((x) => x.id === item.id)) {
-              state.loginLogs.unshift(item);
-            }
-          });
-          state.loginLogs.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
-        } else {
-          state.loginLogs = [];
-        }
+        state.groupName = draft.groupName;
+        state.groupSubtitle = draft.groupSubtitle;
+        state.groupLogo = draft.groupLogo;
+        state.paymentQrImage = draft.paymentQrImage;
+        state.paymentQrNote = draft.paymentQrNote;
+        state.rolePermissions = draft.rolePermissions;
+        state.rules = draft.rules;
+        state.members = draft.members;
+        state.receipts = draft.receipts;
+        state.loans = draft.loans;
+        state.incomes = draft.incomes;
+        state.expenses = draft.expenses;
+        state.posts = draft.posts;
+        state.notifications = draft.notifications;
+        state.cycleClosures = draft.cycleClosures;
+        state.activityLog = draft.activityLog;
+
+        if (successToast) showToast(successToast, 'success');
+        return true;
       } catch (err) {
         console.error('Cloud commit error:', err);
         showToast(`Cloud save failed: ${err && err.message ? err.message : 'Check Firestore permissions'}`, 'error');
