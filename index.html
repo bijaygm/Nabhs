@@ -1528,29 +1528,15 @@
     async function pullLatestFromCloud(silent = false) {
       if (!hasValidFirebaseConfig(state.firebaseConfig)) return false;
       try {
+        const app = getFirebaseAppInstance();
+        const fbUser = firebase.auth(app).currentUser;
+        const isAuthenticatedMember = Boolean(fbUser && !fbUser.isAnonymous && fbUser.email);
         const groupRef = getGroupDocRef();
-        const [
-          groupSnap,
-          membersSnap,
-          receiptsSnap,
-          loansSnap,
-          incomesSnap,
-          expensesSnap,
-          postsSnap,
-          notifsSnap,
-          closuresSnap,
-          actSnap
-        ] = await Promise.all([
+
+        // Always fetch public room metadata & member directory first (allowed for bootstrap/login check)
+        const [groupSnap, membersSnap] = await Promise.all([
           groupRef.get(),
-          groupRef.collection('members').get(),
-          groupRef.collection('receipts').get(),
-          groupRef.collection('loans').get(),
-          groupRef.collection('incomes').get(),
-          groupRef.collection('expenses').get(),
-          groupRef.collection('posts').get(),
-          groupRef.collection('notifications').get(),
-          groupRef.collection('cycleClosures').get(),
-          groupRef.collection('activityLog').get()
+          groupRef.collection('members').get()
         ]);
 
         if (groupSnap.exists) {
@@ -1578,25 +1564,52 @@
         }
         if (state.members.length > 0) {
           hasSeenRoomMembers = true;
-          if (state.members.some((m) => m && m.role === 'ADMIN')) {
+          if (state.members.some((m) => m && (m.role === 'ADMIN' || m.isLocked === false || m.failedAttempts !== undefined))) {
             hasSeenPrimaryAdmin = true;
           }
+        } else if (groupSnap.exists) {
+          // Room document already exists in Firestore; never treat it as a fresh uninitialized room
+          hasSeenPrimaryAdmin = true;
         }
-        state.receipts = receiptsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        state.loans = loansSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        state.incomes = incomesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        state.expenses = expensesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        state.posts = postsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        state.notifications = notifsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        state.cycleClosures = closuresSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        state.activityLog = actSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
-        const activeActor = getCurrentUser();
-        if (activeActor && activeActor.role === 'ADMIN') {
-          const logsSnap = await groupRef.collection('loginLogs').get().catch(() => ({ docs: [] }));
-          state.loginLogs = (logsSnap.docs || []).map((d) => ({ id: d.id, ...d.data() }));
-        } else {
-          state.loginLogs = [];
+        // Only fetch private cooperative collections once signed in with a real member account
+        if (isAuthenticatedMember) {
+          const [
+            receiptsSnap,
+            loansSnap,
+            incomesSnap,
+            expensesSnap,
+            postsSnap,
+            notifsSnap,
+            closuresSnap,
+            actSnap
+          ] = await Promise.all([
+            groupRef.collection('receipts').get(),
+            groupRef.collection('loans').get(),
+            groupRef.collection('incomes').get(),
+            groupRef.collection('expenses').get(),
+            groupRef.collection('posts').get(),
+            groupRef.collection('notifications').get(),
+            groupRef.collection('cycleClosures').get(),
+            groupRef.collection('activityLog').get()
+          ]);
+
+          state.receipts = receiptsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          state.loans = loansSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          state.incomes = incomesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          state.expenses = expensesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          state.posts = postsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          state.notifications = notifsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          state.cycleClosures = closuresSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          state.activityLog = actSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+          const activeActor = getCurrentUser();
+          if (activeActor && activeActor.role === 'ADMIN') {
+            const logsSnap = await groupRef.collection('loginLogs').get().catch(() => ({ docs: [] }));
+            state.loginLogs = (logsSnap.docs || []).map((d) => ({ id: d.id, ...d.data() }));
+          } else {
+            state.loginLogs = [];
+          }
         }
 
         cloudSyncStatus = 'SYNCED';
@@ -1605,8 +1618,16 @@
         if (!silent) showToast('Synced with Firestore!', 'success');
         return true;
       } catch (err) {
+        const msg = err && err.message ? err.message : 'Sync failed';
+        // If unauthenticated read is restricted by rules, still allow standard Member Sign-In screen
+        if (!state.currentUserId && /permission/i.test(msg)) {
+          hasSeenPrimaryAdmin = true;
+          cloudSyncStatus = 'SYNCED';
+          lastCloudError = '';
+          return false;
+        }
         cloudSyncStatus = 'ERROR';
-        lastCloudError = err && err.message ? err.message : 'Sync failed';
+        lastCloudError = msg;
         if (!silent) showToast(`Cloud sync error: ${lastCloudError}`, 'error');
         return false;
       }
@@ -1616,6 +1637,9 @@
       cleanupCloudListeners();
       if (!hasValidFirebaseConfig(state.firebaseConfig)) return;
       try {
+        const app = getFirebaseAppInstance();
+        const fbUser = firebase.auth(app).currentUser;
+        const isAuthenticatedMember = Boolean(fbUser && !fbUser.isAnonymous && fbUser.email);
         const groupRef = getGroupDocRef();
         cloudSyncStatus = 'CONNECTING';
 
@@ -1651,26 +1675,36 @@
             scheduleRender();
           },
           (err) => {
-            cloudSyncStatus = 'ERROR';
-            lastCloudError = err && err.message ? err.message : 'Stream disconnected';
+            const msg = err && err.message ? err.message : 'Stream disconnected';
+            if (!isAuthenticatedMember && /permission/i.test(msg)) {
+              hasSeenPrimaryAdmin = true;
+              cloudSyncStatus = 'SYNCED';
+              lastCloudError = '';
+            } else {
+              cloudSyncStatus = 'ERROR';
+              lastCloudError = msg;
+            }
             scheduleRender();
           }
         );
 
-        const subCols = [
-          'members',
-          'receipts',
-          'loans',
-          'incomes',
-          'expenses',
-          'posts',
-          'notifications',
-          'cycleClosures',
-          'activityLog',
-          'passwordResetRequests'
-        ];
+        // Before member login, only attach the members stream for login lookup; attach private collections after login
+        const subCols = isAuthenticatedMember
+          ? [
+              'members',
+              'receipts',
+              'loans',
+              'incomes',
+              'expenses',
+              'posts',
+              'notifications',
+              'cycleClosures',
+              'activityLog',
+              'passwordResetRequests'
+            ]
+          : ['members'];
         const currentRole = (getCurrentUser() && getCurrentUser().role) || '';
-        if (currentRole === 'ADMIN') {
+        if (isAuthenticatedMember && currentRole === 'ADMIN') {
           subCols.push('loginLogs');
         } else {
           state.loginLogs = [];
@@ -1715,13 +1749,13 @@
       try {
         const app = getFirebaseAppInstance();
         firebase.auth(app).onAuthStateChanged(async (fbUser) => {
-          if (fbUser && fbUser.email) {
+          if (fbUser && fbUser.email && !fbUser.isAnonymous) {
             googleSignedInEmail = fbUser.email.trim().toLowerCase();
             attachFirestoreStreams();
             await pullLatestFromCloud(true);
             if (!state.currentUserId && state.members.length > 0) {
               const matched = state.members.find(
-                (m) => m.active && String(m.email || '').trim().toLowerCase() === googleSignedInEmail
+                (m) => m.active !== false && String(m.email || '').trim().toLowerCase() === googleSignedInEmail
               );
               if (matched) {
                 state.currentUserId = matched.id;
@@ -1759,7 +1793,18 @@
           } else {
             googleSignedInEmail = '';
             cleanupCloudListeners();
-            cloudSyncStatus = 'OFFLINE';
+            cloudSyncStatus = 'CONNECTING';
+            // Sign in anonymously so canReadRoomBootstrap(groupId) can verify existing members before sign-in
+            try {
+              if (!fbUser) {
+                await firebase.auth(app).signInAnonymously();
+                return;
+              }
+              attachFirestoreStreams();
+              await pullLatestFromCloud(true);
+            } catch (anonErr) {
+              cloudSyncStatus = 'OFFLINE';
+            }
             render();
           }
         });
@@ -2499,7 +2544,7 @@
         !primaryAdminAlreadyExists &&
         state.members.length === 0 &&
         !hasSeenRoomMembers &&
-        (Boolean(googleSignedInEmail) || cloudSyncStatus === 'SYNCED');
+        cloudSyncStatus === 'SYNCED';
       const guard = getLocalEmailGuard('');
       const remSec = Math.max(0, Math.ceil((guard.lockUntil - Date.now()) / 1000));
       const needsCaptcha = guard.attempts >= 5 && !guard.blocked;
@@ -2563,7 +2608,7 @@
                     </form>`
                   : `<form id="loginForm" class="space-y-2.5">
                       <h2 class="text-base font-extrabold text-slate-900 text-center">Member Sign In</h2>
-                      <input id="loginIdentifierInput" type="email" placeholder="Registered Email Address" class="w-full p-3 rounded-2xl border border-slate-200 font-semibold" required />
+                      <input id="loginIdentifierInput" type="text" placeholder="Email or Username (e.g. bijay)" class="w-full p-3 rounded-2xl border border-slate-200 font-semibold" required />
                       <input id="loginPinInput" type="password" placeholder="Password / PIN" class="w-full p-3 rounded-2xl border border-slate-200 font-semibold" required />
                       ${
                         needsCaptcha && loginCaptchaChallenge
@@ -5429,11 +5474,11 @@
 
         loginForm.onsubmit = async (e) => {
           e.preventDefault();
-          const email = document.getElementById('loginIdentifierInput').value.trim().toLowerCase();
+          const identifier = document.getElementById('loginIdentifierInput').value.trim().toLowerCase();
           const pin = document.getElementById('loginPinInput').value.trim();
 
           // Check both local & cloud progressive brute-force lock state
-          const guard = await checkCloudSecurityLock(email);
+          const guard = await checkCloudSecurityLock(identifier);
           if (guard.blocked) {
             updateLoginLockBanner();
             showToast('Account blocked after 6 failed attempts. Request Admin password reset.', 'error');
@@ -5468,19 +5513,51 @@
           const btn = loginForm.querySelector('button[type="submit"]');
           setButtonSavingState(btn, true, 'Signing in...');
           try {
-            const app = getFirebaseAppInstance();
-            await firebase.auth(app).signInWithEmailAndPassword(email, pin);
-            const clientNet = await fetchClientIpAddress();
             await pullLatestFromCloud(true);
             const matched = state.members.find(
-              (m) => m.active && String(m.email || '').trim().toLowerCase() === email
+              (m) =>
+                m.active !== false &&
+                (String(m.email || '').trim().toLowerCase() === identifier ||
+                  String(m.username || '').trim().toLowerCase() === identifier)
             );
-            if (!matched) {
+
+            if (matched && matched.isLocked === true) {
+              showToast('Account is locked. Request Admin password reset.', 'error');
+              return;
+            }
+
+            const pinHash = await hashPin(pin);
+            const storedHash = String((matched && (matched.pinHash || matched.pin)) || '').trim();
+            const isLegacyMemberAuth = Boolean(matched && storedHash && storedHash === pinHash);
+
+            let authEmail = identifier.includes('@') ? identifier : String((matched && matched.email) || '').trim().toLowerCase();
+            let firebaseAuthOk = false;
+
+            if (authEmail) {
+              try {
+                const app = getFirebaseAppInstance();
+                await firebase.auth(app).signInWithEmailAndPassword(authEmail, pin);
+                firebaseAuthOk = true;
+              } catch (authErr) {
+                if (!isLegacyMemberAuth) throw authErr;
+              }
+            }
+
+            if (!firebaseAuthOk && !isLegacyMemberAuth) {
+              throw new Error('Invalid credentials');
+            }
+
+            const clientNet = await fetchClientIpAddress();
+            const resolvedMember = matched || state.members.find(
+              (m) => m.active !== false && String(m.email || '').trim().toLowerCase() === authEmail
+            );
+
+            if (!resolvedMember) {
               await recordLoginEventToCloud(
                 buildLoginLogEntry({
-                  memberName: email,
-                  email,
-                  method: 'Email & PIN',
+                  memberName: identifier,
+                  email: authEmail,
+                  method: 'Email/Username & PIN',
                   status: 'FAILED',
                   attempts: guard.attempts + 1,
                   errorMessage: 'Inactive or unregistered member',
@@ -5488,23 +5565,23 @@
                   location: clientNet.location
                 })
               );
-              await firebase.auth(app).signOut();
               showToast('Account not found or inactive in this group.', 'error');
               return;
             }
-            await clearSecurityLockFromCloud(email);
-            state.currentUserId = matched.id;
+
+            await clearSecurityLockFromCloud(identifier);
+            state.currentUserId = resolvedMember.id;
             state.activeTab = 'home';
 
-            await saveFirstLoginWelcomeDirect(matched);
+            await saveFirstLoginWelcomeDirect(resolvedMember);
 
-            sessionStorage.setItem(`nabhs_login_logged_${matched.id}`, '1');
+            sessionStorage.setItem(`nabhs_login_logged_${resolvedMember.id}`, '1');
             await recordLoginEventToCloud(
               buildLoginLogEntry({
-                memberId: matched.id,
-                memberName: matched.name,
-                email,
-                method: 'Email & PIN',
+                memberId: resolvedMember.id,
+                memberName: resolvedMember.name,
+                email: authEmail || resolvedMember.username || identifier,
+                method: firebaseAuthOk ? 'Firebase Auth' : 'Member PIN',
                 status: 'SUCCESS',
                 attempts: 1,
                 ip: clientNet.ip,
@@ -5512,7 +5589,7 @@
               })
             );
 
-            showToast(`Namaste, ${matched.name}!`, 'success');
+            showToast(`Namaste, ${resolvedMember.name}!`, 'success');
             render();
           } catch (err) {
             const nextAttempts = (guard.attempts || 0) + 1;
@@ -5524,18 +5601,18 @@
             else if (nextAttempts >= 6) isBlocked = true;
 
             const nextLockUntil = lockSeconds > 0 ? Date.now() + lockSeconds * 1000 : 0;
-            updateLocalEmailGuard(email, {
+            updateLocalEmailGuard(identifier, {
               attempts: nextAttempts,
               lockUntil: nextLockUntil,
               blocked: isBlocked
             });
-            await syncSecurityLockToCloud(email, nextAttempts, isBlocked, nextLockUntil);
+            await syncSecurityLockToCloud(identifier, nextAttempts, isBlocked, nextLockUntil);
 
             const clientNet = await fetchClientIpAddress();
             const failedEntry = buildLoginLogEntry({
-              memberName: email,
-              email,
-              method: 'Email & PIN',
+              memberName: identifier,
+              email: identifier,
+              method: 'Email/Username & PIN',
               status: 'FAILED',
               attempts: nextAttempts,
               errorMessage: isBlocked ? 'Blocked after 6 failed attempts' : err && err.message ? err.message : 'Invalid credentials',
@@ -5552,7 +5629,7 @@
             } else if (nextAttempts === 5) {
               showToast('Wrong password (5/6). Complete the security verification for your final attempt.', 'error');
             } else {
-              showToast(`Invalid email or password (${nextAttempts}/6 attempts).`, 'error');
+              showToast(`Invalid email/username or password (${nextAttempts}/6 attempts).`, 'error');
             }
             render();
           } finally {
@@ -5595,6 +5672,11 @@
               }
               setButtonSavingState(btn, true, 'Sending Request...');
               try {
+                const app = getFirebaseAppInstance();
+                const auth = firebase.auth(app);
+                if (!auth.currentUser) {
+                  await auth.signInAnonymously();
+                }
                 const groupRef = getGroupDocRef();
                 const reqId = 'reset_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
                 await groupRef.collection('passwordResetRequests').doc(reqId).set({
