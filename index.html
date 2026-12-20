@@ -69,8 +69,10 @@
       header, nav, #openAiBtn, #toastContainer, #modalBackdrop, .no-print { display: none !important; }
       #mainContent { padding: 0 !important; overflow: visible !important; }
       section { box-shadow: none !important; border-color: #cbd5e1 !important; break-inside: avoid; }
+      .print-only-header { display: flex !important; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 2px solid #cbd5e1; }
       .print-only-footer { display: block !important; margin-top: 24px; padding-top: 12px; border-top: 1px dashed #94a3b8; font-size: 11px; color: #475569; text-align: center; }
     }
+    .print-only-header,
     .print-only-footer { display: none; }
   </style>
 </head>
@@ -665,14 +667,26 @@
     }
 
     function getCurrentBsMonthLabel() {
-      return `${getBsMonthName(state.currentBsMonthIndex)} ${toLocalizedDigits(state.currentBsYear)} ${isNepaliLang() ? 'बि.सं.' : 'B.S.'}`;
+      const y = toLocalizedDigits(state.currentBsYear);
+      const m = toLocalizedDigits(String(Number(state.currentBsMonthIndex) + 1).padStart(2, '0'));
+      return `${y}/${m}`;
+    }
+
+    function formatBsYmd(year, monthIndex, day) {
+      const y = toLocalizedDigits(Number(year));
+      const m = toLocalizedDigits(String(Number(monthIndex) + 1).padStart(2, '0'));
+      const d = toLocalizedDigits(String(Number(day)).padStart(2, '0'));
+      return `${y}/${m}/${d}`;
+    }
+
+    function formatBsYm(year, monthIndex) {
+      const y = toLocalizedDigits(Number(year));
+      const m = toLocalizedDigits(String(Number(monthIndex) + 1).padStart(2, '0'));
+      return `${y}/${m}`;
     }
 
     function getCurrentBsDateStr() {
-      const y = toLocalizedDigits(state.currentBsYear);
-      const m = toLocalizedDigits(String(state.currentBsMonthIndex + 1).padStart(2, '0'));
-      const d = toLocalizedDigits(String(state.currentBsDay).padStart(2, '0'));
-      return isNepaliLang() ? `बि.सं. ${y}/${m}/${d}` : `B.S. ${y}/${m}/${d}`;
+      return formatBsYmd(state.currentBsYear, state.currentBsMonthIndex, state.currentBsDay);
     }
 
     function getKathmanduTimestamp() {
@@ -688,11 +702,60 @@
 
     function formatBsTimestamp(ts) {
       if (!ts) return '';
-      return formatLocalizedText(String(ts));
+      let cleaned = String(ts).replace(/\b(?:B\.?S\.?|बि\.?सं\.?)\s*/gi, '').trim();
+      const allMonths = [...BS_MONTHS_EN, ...BS_MONTHS_NP];
+      const monthPattern = allMonths.join('|');
+      // Convert "Month D, YYYY" or "Month D गते, YYYY" -> "YYYY/MM/DD"
+      cleaned = cleaned.replace(
+        new RegExp(`\\b(${monthPattern})\\s+([0-9०-९]{1,2})(?:\\s*गते)?,?\\s*([0-9०-९]{4})\\b`, 'gi'),
+        (_, mon, day, yr) => {
+          const enYr = yr.replace(/[०-९]/g, (d) => DEVANAGARI_TO_EN_DIGITS[d] || d);
+          const enDay = day.replace(/[०-९]/g, (d) => DEVANAGARI_TO_EN_DIGITS[d] || d).padStart(2, '0');
+          const idxEn = BS_MONTHS_EN.findIndex((m) => m.toLowerCase() === mon.toLowerCase());
+          const idxNp = BS_MONTHS_NP.findIndex((m) => m === mon);
+          const mIdx = idxEn >= 0 ? idxEn : idxNp >= 0 ? idxNp : 0;
+          return `${enYr}/${String(mIdx + 1).padStart(2, '0')}/${enDay}`;
+        }
+      );
+      // Convert "Month YYYY" -> "YYYY/MM"
+      cleaned = cleaned.replace(
+        new RegExp(`\\b(${monthPattern})\\s+([0-9०-९]{4})\\b`, 'gi'),
+        (_, mon, yr) => {
+          const enYr = yr.replace(/[०-९]/g, (d) => DEVANAGARI_TO_EN_DIGITS[d] || d);
+          const idxEn = BS_MONTHS_EN.findIndex((m) => m.toLowerCase() === mon.toLowerCase());
+          const idxNp = BS_MONTHS_NP.findIndex((m) => m === mon);
+          const mIdx = idxEn >= 0 ? idxEn : idxNp >= 0 ? idxNp : 0;
+          return `${enYr}/${String(mIdx + 1).padStart(2, '0')}`;
+        }
+      );
+      return formatLocalizedText(cleaned);
     }
 
     function formatLocalizedText(text) {
       let s = String(text ?? '');
+      const allMonths = [...BS_MONTHS_EN, ...BS_MONTHS_NP];
+      const monthPattern = allMonths.join('|');
+      s = s.replace(
+        new RegExp(`\\b(${monthPattern})\\s+([0-9०-९]{1,2})(?:\\s*गते)?,?\\s*([0-9०-९]{4})\\b`, 'gi'),
+        (_, mon, day, yr) => {
+          const enYr = yr.replace(/[०-९]/g, (d) => DEVANAGARI_TO_EN_DIGITS[d] || d);
+          const enDay = day.replace(/[०-९]/g, (d) => DEVANAGARI_TO_EN_DIGITS[d] || d).padStart(2, '0');
+          const idxEn = BS_MONTHS_EN.findIndex((m) => m.toLowerCase() === mon.toLowerCase());
+          const idxNp = BS_MONTHS_NP.findIndex((m) => m === mon);
+          const mIdx = idxEn >= 0 ? idxEn : idxNp >= 0 ? idxNp : 0;
+          return `${enYr}/${String(mIdx + 1).padStart(2, '0')}/${enDay}`;
+        }
+      );
+      s = s.replace(
+        new RegExp(`\\b(${monthPattern})\\s+([0-9०-९]{4})\\b`, 'gi'),
+        (_, mon, yr) => {
+          const enYr = yr.replace(/[०-९]/g, (d) => DEVANAGARI_TO_EN_DIGITS[d] || d);
+          const idxEn = BS_MONTHS_EN.findIndex((m) => m.toLowerCase() === mon.toLowerCase());
+          const idxNp = BS_MONTHS_NP.findIndex((m) => m === mon);
+          const mIdx = idxEn >= 0 ? idxEn : idxNp >= 0 ? idxNp : 0;
+          return `${enYr}/${String(mIdx + 1).padStart(2, '0')}`;
+        }
+      );
       if (isNepaliLang()) {
         const phraseMap = [
           ['Monthly Saving Reminder', 'मासिक बचत सम्झना'],
@@ -715,14 +778,8 @@
         phraseMap.forEach(([en, np]) => {
           s = s.replace(new RegExp(en.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), np);
         });
-        Object.entries(EN_TO_NP_MONTH_MAP).forEach(([en, np]) => {
-          s = s.replace(new RegExp(`\\b${en}\\b`, 'gi'), np);
-        });
         return toLocalizedDigits(s);
       } else {
-        Object.entries(NP_TO_EN_MONTH_MAP).forEach(([np, en]) => {
-          s = s.replace(new RegExp(np, 'g'), en);
-        });
         Object.entries(NP_TO_EN_WEEKDAY_MAP).forEach(([np, en]) => {
           s = s.replace(new RegExp(np, 'g'), en);
         });
@@ -744,9 +801,7 @@
           ? Number(state.rules.meetingMonthIndex)
           : Number(state.currentBsMonthIndex);
       const day = Math.max(1, Math.min(32, Number(state.rules.meetingDayBs) || 15));
-      const label = isNepaliLang()
-        ? `${getBsMonthName(monthIndex)} ${toLocalizedDigits(day)} गते, ${toLocalizedDigits(year)}`
-        : `${getBsMonthName(monthIndex)} ${day}, ${year} B.S.`;
+      const label = formatBsYmd(year, monthIndex, day);
       return { year, monthIndex, day, label };
     }
 
@@ -781,10 +836,8 @@
       const openY = state.rules.paymentOpenYear !== null ? Number(state.rules.paymentOpenYear) : null;
       const openM = state.rules.paymentOpenMonthIndex !== null ? Number(state.rules.paymentOpenMonthIndex) : null;
       const sched = getActiveMeetingSchedule();
-      const targetMonthLabel = `${getBsMonthName(sched.monthIndex)} ${toLocalizedDigits(sched.year)}`;
-      const opensOnLabel = isNepaliLang()
-        ? `${getBsMonthName(sched.monthIndex)} १ गते`
-        : `${getBsMonthName(sched.monthIndex)} 1`;
+      const targetMonthLabel = formatBsYm(sched.year, sched.monthIndex);
+      const opensOnLabel = formatBsYmd(sched.year, sched.monthIndex, 1);
       const isOpen = (openY === curY && openM === curM) || (openY === sched.year && openM === sched.monthIndex);
       return { isOpen, targetMonthLabel, opensOnLabel };
     }
@@ -1634,8 +1687,6 @@
           if (activeActor && activeActor.role === 'ADMIN') {
             const logsSnap = await groupRef.collection('loginLogs').get().catch(() => ({ docs: [] }));
             state.loginLogs = (logsSnap.docs || []).map((d) => ({ id: d.id, ...d.data() }));
-          } else {
-            state.loginLogs = [];
           }
         }
 
@@ -1727,15 +1778,10 @@
               'notifications',
               'cycleClosures',
               'activityLog',
-              'passwordResetRequests'
+              'passwordResetRequests',
+              'loginLogs'
             ]
           : ['members'];
-        const currentRole = (getCurrentUser() && getCurrentUser().role) || '';
-        if (isAuthenticatedMember && currentRole === 'ADMIN') {
-          subCols.push('loginLogs');
-        } else {
-          state.loginLogs = [];
-        }
         subCols.forEach((colName) => {
           const unsub = groupRef.collection(colName).onSnapshot(
             (snap) => {
@@ -2331,6 +2377,11 @@
       const buffered = pendingLoginAttemptsBuffer.splice(0, pendingLoginAttemptsBuffer.length);
       const entriesToWrite = [...buffered, entry];
       try {
+        const app = getFirebaseAppInstance();
+        const auth = firebase.auth(app);
+        if (!auth.currentUser) {
+          await auth.signInAnonymously();
+        }
         const groupRef = getGroupDocRef();
         for (const item of entriesToWrite) {
           const cleanItem = {
@@ -2782,7 +2833,7 @@
       const curMonthIdx = sched.monthIndex !== null && sched.monthIndex !== undefined
         ? Number(sched.monthIndex)
         : Number(state.currentBsMonthIndex);
-      const curMonthShortLabel = `${getBsMonthName(curMonthIdx)} ${toLocalizedDigits(curYear)}`;
+      const curMonthShortLabel = formatBsYm(curYear, curMonthIdx);
 
       const monthVerifiedReceipts = state.receipts.filter(
         (r) =>
@@ -2851,7 +2902,43 @@
       const cashPct = Math.round((cashVal / totalAsset) * 100);
       const normPct = Math.round((normVal / totalAsset) * 100);
       const emgPct = Math.max(0, 100 - cashPct - normPct);
+      const systemActivityCategories = new Set([
+        'PERMISSIONS',
+        'RESET',
+        'SYSTEM_CHANGE',
+        'MEMBER_ADDED',
+        'MEMBER_EXIT',
+        'ROLE_CHANGE',
+        'SETTINGS',
+        'BACKUP_RESTORE',
+        'CYCLE_ROLLBACK'
+      ]);
+      const allowedGroupActivityCategories = new Set([
+        'CYCLE_CLOSED',
+        'RECEIPT_VERIFIED',
+        'LOAN_DISBURSED',
+        'LOAN_APPROVED',
+        'INCOME',
+        'EXPENSE',
+        'ADJUSTMENT'
+      ]);
       const actList = (state.activityLog || [])
+        .filter((a) => {
+          const cat = String(a.category || '').toUpperCase();
+          if (systemActivityCategories.has(cat)) return false;
+          if (allowedGroupActivityCategories.has(cat)) return true;
+          const titleLow = String(a.title || '').toLowerCase();
+          return (
+            titleLow.includes('closed monthly cycle') ||
+            titleLow.includes('closed fiscal year') ||
+            titleLow.includes('verified payment') ||
+            titleLow.includes('approved') ||
+            titleLow.includes('disbursed') ||
+            titleLow.includes('income') ||
+            titleLow.includes('expense') ||
+            titleLow.includes('adjustment')
+          );
+        })
         .slice()
         .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
       const actPageSize = 5;
@@ -3319,49 +3406,69 @@
             : `
               <section class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-2xs space-y-3 text-xs">
                 <h3 class="text-sm font-extrabold text-slate-900">📋 ${t('myHistoryTitle')}</h3>
-                ${
-                  myLoansAll.length > 0
-                    ? `<div class="space-y-2">
-                        <p class="font-bold text-slate-500 text-[10px] uppercase">Loan Requests (${toLocalizedDigits(myLoansAll.length)})</p>
-                        ${myLoansAll
+
+                <div class="space-y-2">
+                  <p class="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">🏦 Loan Applications (${toLocalizedDigits(myLoansAll.length)})</p>
+                  ${
+                    myLoansAll.length === 0
+                      ? `<p class="text-center text-slate-400 py-2">No loan applications yet.</p>`
+                      : myLoansAll
                           .map(
                             (l) => `
-                              <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between">
-                                <div>
-                                  <p class="font-extrabold text-slate-900">${l.type === 'EMERGENCY' ? `⚡ ${t('emergencyLoanOpt')}` : `🏦 ${t('normalLoanOpt')}`} · ${formatRs(l.principal)}</p>
-                                  <p class="text-[10px] text-slate-500">Remaining: ${formatRs(l.remainingPrincipal)} · ${toLocalizedDigits(l.installmentsPaid || 0)}/${toLocalizedDigits(l.installmentsTotal || 1)} inst · ${formatBsTimestamp(l.timestampNpt)}</p>
+                              <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1">
+                                <div class="flex items-center justify-between gap-2">
+                                  <span class="font-extrabold text-slate-900">${l.type === 'EMERGENCY' ? '⚡ Emergency Loan' : '🏦 Normal Loan'}</span>
+                                  <span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold ${
+                                    l.status === 'DISBURSED'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : l.status === 'SETTLED' || l.status === 'MERGED'
+                                      ? 'bg-slate-200 text-slate-700'
+                                      : l.status === 'REJECTED'
+                                      ? 'bg-rose-100 text-rose-700'
+                                      : 'bg-amber-100 text-amber-800'
+                                  }">${escapeHtml(l.status)}</span>
                                 </div>
-                                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                                  l.status === 'DISBURSED' ? 'bg-emerald-100 text-emerald-800' : l.status === 'REJECTED' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'
-                                }">${escapeHtml(l.status)}</span>
+                                <div class="flex items-center justify-between text-[11px]">
+                                  <span class="text-slate-600">Principal: <b class="text-slate-900">${formatRs(l.principal)}</b></span>
+                                  <span class="text-slate-600">Remaining: <b class="text-rose-600">${formatRs(l.remainingPrincipal)}</b></span>
+                                </div>
+                                <p class="text-[10px] text-slate-500">${escapeHtml(l.purpose || '—')} · ${formatBsTimestamp(l.timestampNpt)}</p>
                               </div>
                             `
                           )
-                          .join('')}
-                      </div>`
-                    : ''
-                }
-                <div class="space-y-2">
-                  <p class="font-bold text-slate-500 text-[10px] uppercase">Submitted Receipts (${toLocalizedDigits(myReceipts.length)})</p>
+                          .join('')
+                  }
+                </div>
+
+                <div class="space-y-2 pt-2 border-t border-slate-100">
+                  <p class="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">🧾 Submitted Receipts (${toLocalizedDigits(myReceipts.length)})</p>
                   ${
                     pagedReceipts.length === 0
-                      ? `<p class="text-center text-slate-400 py-4">No receipts submitted yet.</p>`
+                      ? `<p class="text-center text-slate-400 py-3">No payment receipts submitted yet.</p>`
                       : pagedReceipts
                           .map((r) => {
-                            const tot = (Number(r.savingAmount) || 0) + (Number(r.generalPrincipal) || 0) + (Number(r.generalInterest) || 0) + (Number(r.emergencyPrincipal) || 0) + (Number(r.emergencyInterest) || 0) + (Number(r.fineAmount) || 0);
+                            const tot =
+                              (Number(r.savingAmount) || 0) +
+                              (Number(r.generalPrincipal) || 0) +
+                              (Number(r.generalInterest) || 0) +
+                              (Number(r.emergencyPrincipal) || 0) +
+                              (Number(r.emergencyInterest) || 0) +
+                              (Number(r.fineAmount) || 0);
                             const hasProof = r.proofImage && isSafeDataUrl(r.proofImage);
                             return `
-                              <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
-                                <div class="min-w-0">
-                                  <p class="font-extrabold text-slate-900">${formatRs(tot)} <span class="text-[10px] font-normal text-slate-500">(${escapeHtml(r.paymentMethod || '')})</span></p>
-                                  <p class="text-[10px] text-slate-500">${formatBsTimestamp(r.timestampNpt || r.bsDate)}</p>
-                                </div>
-                                <div class="flex items-center gap-1.5 shrink-0">
-                                  ${hasProof ? `<button type="button" data-view-proof="${r.id}" class="px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold text-[10px] border border-indigo-200/70">🖼️ Proof</button>` : ''}
-                                  <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                                    r.status === 'VERIFIED' ? 'bg-emerald-100 text-emerald-800' : r.status === 'REJECTED' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'
+                              <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1">
+                                <div class="flex items-center justify-between gap-2">
+                                  <span class="font-extrabold text-slate-900">${formatRs(tot)}</span>
+                                  <span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold ${
+                                    r.status === 'VERIFIED'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : r.status === 'REJECTED'
+                                      ? 'bg-rose-100 text-rose-700'
+                                      : 'bg-amber-100 text-amber-800'
                                   }">${escapeHtml(r.status)}</span>
                                 </div>
+                                <p class="text-[10px] text-slate-500">${escapeHtml(r.paymentMethod || '')} · ${formatBsTimestamp(r.timestampNpt)}</p>
+                                ${hasProof ? `<button type="button" data-view-proof="${r.id}" class="text-[10px] font-extrabold text-indigo-700 underline">🖼️ View Receipt Proof</button>` : ''}
                               </div>
                             `;
                           })
@@ -3376,113 +3483,113 @@
     }
 
     function renderLedger(user) {
-      const isAdmin = isAdminOrCoAdmin(user);
-      const canInspectOthers = isAdmin && hasPermission(user, 'inspectLedgers');
-      const inspectId = canInspectOthers && state.adminInspectMemberId ? state.adminInspectMemberId : user.id;
-      const targetMember = state.members.find((m) => m.id === inspectId) || user;
+      const isAdmin = isAdminOrCoAdmin(user) && hasPermission(user, 'inspectLedgers');
+      const activeMembersList = (state.members || []).filter((m) => m.active);
+      const inspectedId = isAdmin && state.adminInspectMemberId ? state.adminInspectMemberId : user.id;
+      const targetMember =
+        (state.members || []).find((m) => m.id === inspectedId) || user;
+
       const eq = computeMemberEqualEquity(targetMember.id);
-      const activeTargetLoans = getMemberActiveLoans(targetMember.id);
+      const memberLoansObj = getMemberActiveLoans(targetMember.id);
+      const allActiveMemberLoans = [...memberLoansObj.general, ...memberLoansObj.emergency];
 
-      // Build unified personal ledger entries for the current active fiscal year
+      const verifiedRecs = (state.receipts || []).filter(
+        (r) => r.memberId === targetMember.id && r.status === 'VERIFIED' && !r.archivedInFiscalYear
+      );
+      const memberLoansHistory = (state.loans || []).filter(
+        (l) => l.memberId === targetMember.id && (l.status === 'DISBURSED' || l.status === 'SETTLED')
+      );
+
+      const parseOrderTs = (obj) => {
+        if (Number(obj && obj.createdAt) > 0) return Number(obj.createdAt);
+        const m = String((obj && obj.id) || '').match(/(\d{13})/);
+        return m ? Number(m[1]) : 0;
+      };
+
       const rawEntries = [];
-      state.receipts
-        .filter((r) => r.memberId === targetMember.id && r.status === 'VERIFIED' && !r.archivedInFiscalYear)
-        .forEach((r) => {
-          const saving = Number(r.savingAmount) || 0;
-          const genPrin = Number(r.generalPrincipal) || 0;
-          const genInt = Number(r.generalInterest) || 0;
-          const emgPrin = Number(r.emergencyPrincipal) || 0;
-          const emgInt = Number(r.emergencyInterest) || 0;
-          const fine = Number(r.fineAmount) || 0;
-          const tot = saving + genPrin + genInt + emgPrin + emgInt + fine;
-
-          const typeParts = [];
-          if (r.isOpeningBalance) {
-            typeParts.push(isNepaliLang() ? 'प्रारम्भिक मौज्दात (Opening Balance)' : 'Opening Balance');
-          } else if (r.isDirectAdjustment) {
-            typeParts.push(r.adjustmentRemark || (isNepaliLang() ? 'समायोजन' : 'Adjustment'));
-          } else {
-            if (saving !== 0) typeParts.push(isNepaliLang() ? 'मासिक बचत' : 'Saving');
-            if (genPrin > 0) typeParts.push(isNepaliLang() ? 'सामान्य ऋण साँवा' : 'Normal Loan Prin');
-            if (genInt > 0) typeParts.push(isNepaliLang() ? 'सामान्य ब्याज' : 'Normal Interest');
-            if (emgPrin > 0) typeParts.push(isNepaliLang() ? 'आकस्मिक ऋण साँवा' : 'Emergency Prin');
-            if (emgInt > 0) typeParts.push(isNepaliLang() ? 'आकस्मिक ब्याज' : 'Emergency Interest');
-            if (fine > 0) typeParts.push(isNepaliLang() ? 'जरिवाना' : 'Fine');
-          }
-
-          rawEntries.push({
-            id: r.id,
-            timestamp: r.timestampNpt || r.bsDate || '',
-            typeLabel: typeParts.join(' + ') || (isNepaliLang() ? 'भुक्तानी' : 'Payment'),
-            subMethod: r.paymentMethod || '',
-            amount: tot,
-            equityDelta: saving,
-            isLoanDisbursal: false,
-            proofReceiptId: r.proofImage && isSafeDataUrl(r.proofImage) ? r.id : ''
-          });
+      verifiedRecs.forEach((r) => {
+        const saving = Number(r.savingAmount) || 0;
+        const genPrin = Number(r.generalPrincipal) || 0;
+        const genInt = Number(r.generalInterest) || 0;
+        const emgPrin = Number(r.emergencyPrincipal) || 0;
+        const emgInt = Number(r.emergencyInterest) || 0;
+        const fine = Number(r.fineAmount) || 0;
+        const tot = saving + genPrin + genInt + emgPrin + emgInt + fine;
+        const typeParts = [];
+        if (r.isOpeningBalance) typeParts.push('Opening Balance');
+        else if (r.isDirectAdjustment) typeParts.push(r.adjustmentRemark || 'Direct Adjustment');
+        else {
+          if (saving !== 0) typeParts.push('Saving');
+          if (genPrin > 0) typeParts.push('Norm Prin');
+          if (genInt > 0) typeParts.push('Norm Int');
+          if (emgPrin > 0) typeParts.push('Emg Prin');
+          if (emgInt > 0) typeParts.push('Emg Int');
+          if (fine > 0) typeParts.push('Fine');
+        }
+        rawEntries.push({
+          sortTs: parseOrderTs(r),
+          timestamp: r.timestampNpt || r.bsDate || '',
+          typeLabel: typeParts.join(' + ') || 'Payment',
+          subMethod: r.paymentMethod || '',
+          amount: tot,
+          savingDelta: saving,
+          proofReceiptId: r.proofImage && isSafeDataUrl(r.proofImage) ? r.id : ''
         });
+      });
 
-      state.loans
-        .filter((l) => l.memberId === targetMember.id && (l.status === 'DISBURSED' || l.status === 'SETTLED'))
-        .forEach((l) => {
-          const prin = Number(l.principal) || 0;
-          rawEntries.push({
-            id: l.id,
-            timestamp: l.disbursedAt || l.timestampNpt || l.issuedDateStr || '',
-            typeLabel: l.type === 'EMERGENCY'
-              ? (isNepaliLang() ? 'आकस्मिक ऋण जारी' : 'Emergency Loan Issued')
-              : (isNepaliLang() ? 'सामान्य ऋण जारी' : 'Normal Loan Issued'),
-            subMethod: l.purpose || '',
-            amount: -prin,
-            equityDelta: 0,
-            isLoanDisbursal: true
-          });
+      memberLoansHistory.forEach((l) => {
+        const prin = Number(l.principal) || 0;
+        rawEntries.push({
+          sortTs: parseOrderTs(l),
+          timestamp: l.disbursedAt || l.timestampNpt || '',
+          typeLabel: l.type === 'EMERGENCY' ? 'Emergency Loan' : 'Normal Loan',
+          subMethod: l.purpose || '',
+          amount: -prin,
+          savingDelta: 0,
+          proofReceiptId: ''
         });
+      });
 
-      // Compute chronological running saving balance, then display newest first
+      rawEntries.sort((a, b) => a.sortTs - b.sortTs);
       let runningSaving = 0;
-      const entriesWithBalance = rawEntries.map((entry) => {
-        runningSaving += entry.equityDelta;
+      const chronologicalEntries = rawEntries.map((entry) => {
+        runningSaving += entry.savingDelta;
         return { ...entry, runningSaving };
-      }).reverse();
+      });
 
-      const pageSize = 10;
-      const totalPages = Math.max(1, Math.ceil(entriesWithBalance.length / pageSize));
+      const reversedEntries = chronologicalEntries.slice().reverse();
+      const pageSize = 15;
+      const totalPages = Math.max(1, Math.ceil(reversedEntries.length / pageSize));
       const curPage = Math.min(state.ledgerAllPage || 1, totalPages);
-      const pagedEntries = entriesWithBalance.slice((curPage - 1) * pageSize, curPage * pageSize);
-      const activeMembersList = state.members.filter((m) => m.active);
-      const allActiveMemberLoans = [...activeTargetLoans.general, ...activeTargetLoans.emergency];
+      const pagedEntries = reversedEntries.slice((curPage - 1) * pageSize, curPage * pageSize);
 
       return `
         ${
-          canInspectOthers
-            ? `<section class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-2xs space-y-2.5 text-xs no-print">
+          isAdmin && activeMembersList.length > 1
+            ? `<section class="bg-white rounded-3xl p-3.5 border border-slate-200/80 shadow-2xs space-y-2 text-xs no-print">
                 <div class="flex items-center justify-between">
-                  <p class="text-[10px] font-extrabold text-slate-500 uppercase">${t('inspectMemberLabel')}</p>
-                  <span class="text-[10px] font-bold text-indigo-700">${toLocalizedDigits(activeMembersList.length)} ${isNepaliLang() ? 'सदस्य' : 'Members'}</span>
+                  <p class="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">🔍 ${t('inspectMemberLabel')} (${toLocalizedDigits(activeMembersList.length)})</p>
+                  <span class="text-[9px] font-bold text-slate-400">Swipe →</span>
                 </div>
-                <div class="grid grid-cols-2 gap-2">
+                <div class="grid grid-rows-2 grid-flow-col auto-cols-[minmax(175px,max-content)] gap-2 overflow-x-auto no-scrollbar pb-1">
                   ${activeMembersList
                     .map((m) => {
-                      const isSelected = m.id === targetMember.id;
+                      const isSelected = targetMember.id === m.id;
                       const avatarHtml = isSafeDataUrl(m.avatar)
-                        ? `<img src="${escapeHtml(m.avatar)}" alt="${escapeHtml(m.name)}" class="w-9 h-9 rounded-full object-cover border ${
-                            isSelected ? 'border-white/40' : 'border-slate-200'
-                          } shrink-0" />`
-                        : `<div class="w-9 h-9 rounded-full flex items-center justify-center font-extrabold text-xs shrink-0 ${
+                        ? `<img src="${escapeHtml(m.avatar)}" alt="${escapeHtml(m.name)}" class="w-8 h-8 rounded-full object-cover shrink-0 border ${isSelected ? 'border-white/50' : 'border-slate-200'}" />`
+                        : `<div class="w-8 h-8 rounded-full font-extrabold text-xs flex items-center justify-center shrink-0 ${
                             isSelected ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-800'
                           }">${escapeHtml((m.name || 'M').charAt(0).toUpperCase())}</div>`;
-                      const phoneDisplay = m.phone ? toLocalizedDigits(m.phone) : (isNepaliLang() ? 'फोन छैन' : 'No phone');
                       return `
-                        <button type="button" data-inspect-member="${m.id}" class="p-2.5 rounded-2xl border text-left flex items-center gap-2.5 transition ${
+                        <button type="button" data-inspect-member="${m.id}" class="p-2 rounded-2xl text-left flex items-center gap-2 transition border ${
                           isSelected
-                            ? 'bg-gradient-to-r from-[#5b21b6] to-[#6d28d9] border-indigo-700 text-white shadow-xs'
-                            : 'bg-slate-50 hover:bg-slate-100/80 border-slate-200/80 text-slate-800'
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                            : 'bg-slate-50 text-slate-800 border-slate-200/80 hover:bg-slate-100'
                         }">
                           ${avatarHtml}
                           <div class="min-w-0 flex-1">
-                            <p class="font-extrabold text-[11px] truncate">${escapeHtml(m.name)}</p>
-                            <p class="text-[10px] truncate ${isSelected ? 'text-indigo-200' : 'text-slate-500'}">📞 ${escapeHtml(phoneDisplay)}</p>
+                            <p class="font-extrabold text-[11px] truncate leading-tight">${escapeHtml(m.name)}</p>
+                            <p class="text-[9.5px] truncate mt-0.5 ${isSelected ? 'text-indigo-100' : 'text-slate-500'}">${escapeHtml(m.email || `@${m.username || 'member'}`)}</p>
                           </div>
                         </button>
                       `;
@@ -3494,6 +3601,24 @@
         }
 
         <section class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-2xs space-y-3 text-xs">
+          <div class="print-only-header">
+            <div class="flex items-center gap-3">
+              ${
+                isSafeDataUrl(state.groupLogo)
+                  ? `<img src="${escapeHtml(state.groupLogo)}" alt="Group Logo" class="w-12 h-12 rounded-2xl object-cover border border-slate-200 shrink-0" />`
+                  : `<div class="w-12 h-12 rounded-2xl bg-indigo-900 text-white flex items-center justify-center text-2xl shrink-0">🏛️</div>`
+              }
+              <div>
+                <h2 class="text-base font-extrabold text-slate-900">${escapeHtml(state.groupName)}</h2>
+                <p class="text-[11px] font-semibold text-slate-500">${escapeHtml(state.groupSubtitle || 'Better Saving | Smart lending')}</p>
+              </div>
+            </div>
+            <div class="text-right text-[10px] text-slate-500">
+              <p class="font-extrabold text-slate-800 uppercase">Official Member Statement</p>
+              <p>FY ${toLocalizedDigits(getActiveFiscalYear())} B.S.</p>
+            </div>
+          </div>
+
           <div class="p-3.5 rounded-2xl bg-gradient-to-br from-slate-50 via-indigo-50/40 to-white border border-slate-200/80 space-y-3">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
@@ -3563,63 +3688,69 @@
           ${
             pagedEntries.length === 0
               ? `<p class="text-center text-slate-400 py-5">${isNepaliLang() ? 'कुनै प्रमाणित कारोबार रेकर्ड छैन।' : 'No verified ledger transactions yet.'}</p>`
-              : `<div class="overflow-x-auto rounded-2xl border border-slate-200/80">
-                  <table class="w-full text-left border-collapse text-[11px]">
-                    <thead>
-                      <tr class="bg-slate-100/90 text-slate-600 border-b border-slate-200 text-[10px] uppercase font-extrabold">
-                        <th class="py-2.5 px-2.5">${isNepaliLang() ? 'मिति र समय' : 'Date & Time'}</th>
-                        <th class="py-2.5 px-2">${isNepaliLang() ? 'कारोबार प्रकार' : 'Transaction Type'}</th>
-                        <th class="py-2.5 px-2 text-right">${isNepaliLang() ? 'रकम' : 'Amount'}</th>
-                        <th class="py-2.5 px-2.5 text-right">${isNepaliLang() ? 'बचत मौज्दात' : 'Balance'}</th>
-                      </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-100 bg-white">
-                      ${pagedEntries
-                        .map((tx) => {
-                          const formattedTs = formatBsTimestamp(tx.timestamp);
-                          const tsParts = formattedTs.split('·').map((s) => s.trim());
-                          const rawDateLine = tsParts[0] || formattedTs || '—';
-                          const dateLine = rawDateLine
-                            .replace(/\s+(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|आइतबार|सोमबार|मंगलबार|बुधबार|बिहीबार|शुक्रबार|शनिबार)\b/gi, '')
-                            .trim();
-                          const timeLine = tsParts[1] || '';
-                          const isCredit = tx.amount > 0;
-                          return `
-                            <tr class="hover:bg-slate-50/90 transition align-top">
-                              <td class="py-2.5 px-2.5 whitespace-nowrap">
-                                <p class="font-bold text-slate-800 text-[10px]">${escapeHtml(dateLine)}</p>
-                                ${timeLine ? `<p class="text-[9px] text-slate-400">${escapeHtml(timeLine)}</p>` : ''}
-                              </td>
-                              <td class="py-2.5 px-2">
-                                <span class="inline-block px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${
-                                  tx.isLoanDisbursal
-                                    ? 'bg-amber-50 text-amber-800 border border-amber-200/70'
-                                    : isCredit
-                                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/70'
-                                    : 'bg-rose-50 text-rose-700 border border-rose-200/70'
-                                }">${escapeHtml(tx.typeLabel)}</span>
-                                ${tx.subMethod ? `<p class="text-[9px] text-slate-400 mt-0.5 truncate max-w-[115px]">${escapeHtml(tx.subMethod)}</p>` : ''}
-                                ${tx.proofReceiptId ? `<button type="button" data-view-proof="${tx.proofReceiptId}" class="mt-1 px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-[9px] border border-indigo-200/70 no-print">🖼️ Proof</button>` : ''}
-                              </td>
-                              <td class="py-2.5 px-2 text-right whitespace-nowrap font-extrabold ${
-                                tx.isLoanDisbursal ? 'text-amber-700' : isCredit ? 'text-emerald-700' : 'text-rose-600'
-                              }">
-                                ${isCredit ? '+' : ''}${formatRs(tx.amount)}
-                              </td>
-                              <td class="py-2.5 px-2.5 text-right whitespace-nowrap font-extrabold text-slate-800">
-                                ${formatRs(tx.runningSaving)}
-                              </td>
-                            </tr>
-                          `;
-                        })
-                        .join('')}
-                    </tbody>
-                  </table>
+              : `<div class="space-y-1.5">
+                  <div class="text-center py-1">
+                    <span class="text-[11px] font-extrabold tracking-wide text-slate-600 uppercase">-- ${isNepaliLang() ? 'कारोबार विवरण' : 'Transaction details'} --</span>
+                  </div>
+                  <div class="rounded-2xl bg-white border border-solid border-slate-300 shadow-2xs overflow-hidden">
+                    <table class="w-full table-fixed text-left border-collapse text-[9.5px] text-slate-950 bg-white">
+                      <thead>
+                        <tr class="border-b border-solid border-slate-300 bg-slate-50/90 font-extrabold uppercase text-slate-700">
+                          <th class="py-1.5 px-1.5 w-[23%]">${isNepaliLang() ? 'मिति' : 'Date'}</th>
+                          <th class="py-1.5 px-1 w-[35%]">${isNepaliLang() ? 'कारोबार' : 'Type'}</th>
+                          <th class="py-1.5 px-1 w-[21%] text-right">${isNepaliLang() ? 'रकम' : 'Amount'}</th>
+                          <th class="py-1.5 px-1.5 w-[21%] text-right">${isNepaliLang() ? 'मौज्दात' : 'Balance'}</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-slate-200/80">
+                        ${pagedEntries
+                          .map((tx) => {
+                            const formattedTs = formatBsTimestamp(tx.timestamp);
+                            const tsParts = formattedTs.split('·').map((s) => s.trim());
+                            const rawDateLine = tsParts[0] || formattedTs || '—';
+                            const dateMatch = rawDateLine.match(/([0-9०-९]{4}\/[0-9०-९]{1,2}\/[0-9०-९]{1,2})/);
+                            const dateLine = dateMatch
+                              ? dateMatch[1]
+                              : rawDateLine
+                                  .replace(/\b(?:B\.?S\.?|बि\.?सं\.?)\s*/gi, '')
+                                  .replace(/\s+(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|आइतबार|सोमबार|मंगलबार|बुधबार|बिहीबार|शुक्रबार|शनिबार)\b/gi, '')
+                                  .trim();
+                            const isCredit = tx.amount > 0;
+                            return `
+                              <tr class="align-top hover:bg-slate-50/60 transition">
+                                <td class="py-1.5 px-1.5 whitespace-nowrap font-medium text-slate-700 tracking-tighter">
+                                  ${escapeHtml(dateLine)}
+                                </td>
+                                <td class="py-1.5 px-1 leading-tight break-words">
+                                  <span class="font-bold text-slate-900 block">${escapeHtml(tx.typeLabel)}</span>
+                                  ${tx.subMethod ? `<span class="block text-[8.5px] text-slate-500 truncate">${escapeHtml(tx.subMethod)}</span>` : ''}
+                                  ${tx.proofReceiptId ? `<button type="button" data-view-proof="${tx.proofReceiptId}" class="underline text-[8.5px] font-bold text-indigo-700 no-print">Proof</button>` : ''}
+                                </td>
+                                <td class="py-1.5 px-1 text-right whitespace-nowrap font-bold tracking-tighter ${isCredit ? 'text-emerald-700' : 'text-rose-600'}">
+                                  ${isCredit ? '+' : ''}${formatRs(tx.amount)}
+                                </td>
+                                <td class="py-1.5 px-1.5 text-right whitespace-nowrap font-extrabold text-slate-900 tracking-tighter">
+                                  ${formatRs(tx.runningSaving)}
+                                </td>
+                              </tr>
+                            `;
+                          })
+                          .join('')}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>`
           }
           ${renderPaginationBar(curPage, totalPages, 'data-ledger-page')}
           <div class="print-only-footer">
-            <p class="font-bold text-slate-700">${escapeHtml(state.groupName)} — Computer-Generated Ledger Statement</p>
+            <div class="inline-flex items-center justify-center gap-2 mb-1">
+              ${
+                isSafeDataUrl(state.groupLogo)
+                  ? `<img src="${escapeHtml(state.groupLogo)}" alt="Group Logo" class="w-5 h-5 rounded-md object-cover border border-slate-200" />`
+                  : `<span>🏛️</span>`
+              }
+              <span class="font-bold text-slate-700">${escapeHtml(state.groupName)} — Computer-Generated Ledger Statement</span>
+            </div>
             <p>This is a computer-generated copy of the ledger. No physical signature is required. · Generated on ${escapeHtml(getKathmanduTimestamp())}</p>
           </div>
         </section>
@@ -3818,7 +3949,14 @@
                         <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
                           <div class="flex items-center justify-between">
                             <span class="font-extrabold text-slate-900 text-[12px]">${escapeHtml(md.name || 'Member')}</span>
-                            <span class="font-extrabold text-indigo-700">${formatRs(totalVal)}</span>
+                            <div class="flex items-center gap-1.5">
+                              <span class="font-extrabold text-indigo-700">${formatRs(totalVal)}</span>
+                              ${
+                                !isFy && isAdminOrCoAdmin(getCurrentUser()) && hasPermission(getCurrentUser(), 'cycleControl')
+                                  ? `<button type="button" data-edit-closed-tx="${c.id}" data-edit-closed-member="${md.memberId}" class="px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 font-extrabold text-[10px]">✏️ Edit</button>`
+                                  : ''
+                              }
+                            </div>
                           </div>
                           <div class="grid grid-cols-2 gap-1 text-[10px] text-slate-600">
                             <span>${isNepaliLang() ? 'बचत' : 'Saving'}: <b class="text-slate-900">${formatRs(md.saving || 0)}</b></span>
@@ -3843,6 +3981,230 @@
           }
         </div>
       `);
+
+      document.querySelectorAll('[data-edit-closed-tx]').forEach((btn) => {
+        btn.onclick = () => {
+          const cid = btn.getAttribute('data-edit-closed-tx');
+          const mid = btn.getAttribute('data-edit-closed-member');
+          openEditClosedMonthTxModal(cid, mid);
+        };
+      });
+    }
+
+    function openEditClosedMonthTxModal(closureId, memberId) {
+      const actor = getCurrentUser();
+      if (!actor || !isAdminOrCoAdmin(actor) || !hasPermission(actor, 'cycleControl')) {
+        showToast('Only authorized Admins can edit closed cycle transactions.', 'error');
+        return;
+      }
+      const closure = (state.cycleClosures || []).find((c) => c.id === closureId);
+      if (!closure || closure.type !== 'MONTHLY') return;
+      const member = (state.members || []).find((m) => m.id === memberId) || { id: memberId, name: 'Member' };
+      const existingDetail = (closure.memberDetails || []).find((d) => d.memberId === memberId) || {
+        memberId,
+        name: member.name,
+        saving: 0,
+        normPrin: 0,
+        normInt: 0,
+        emgPrin: 0,
+        emgInt: 0,
+        fine: 0
+      };
+
+      const curSaving = Number(existingDetail.saving) || 0;
+      const curNormPrin = Number(existingDetail.normPrin !== undefined ? existingDetail.normPrin : existingDetail.loanPrin) || 0;
+      const curNormInt = Number(existingDetail.normInt !== undefined ? existingDetail.normInt : existingDetail.loanInt) || 0;
+      const curEmgPrin = Number(existingDetail.emgPrin) || 0;
+      const curEmgInt = Number(existingDetail.emgInt) || 0;
+      const curFine = Number(existingDetail.fine) || 0;
+
+      openModal(`
+        <div class="space-y-3 text-xs">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+            <div>
+              <h3 class="text-base font-extrabold text-slate-900">✏️ Edit Closed Month Entry</h3>
+              <p class="text-[10px] text-indigo-700 font-bold">${escapeHtml(member.name)} · ${escapeHtml(formatLocalizedText(closure.label))}</p>
+            </div>
+            <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
+          </div>
+          <p class="text-[11px] text-slate-600 leading-relaxed">
+            Adjusting amounts here updates the archived monthly snapshot, synchronizes verified receipts &amp; remaining loan balances, and logs an audit entry.
+          </p>
+          <form id="editClosedTxForm" class="space-y-2.5">
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="font-bold text-slate-600">Monthly Saving (Rs.)</label>
+                <input id="editClosedSaving" type="number" min="0" value="${curSaving}" class="w-full mt-0.5 p-2 rounded-xl border border-slate-200 font-bold" />
+              </div>
+              <div>
+                <label class="font-bold text-slate-600">Fine / Penalty (Rs.)</label>
+                <input id="editClosedFine" type="number" min="0" value="${curFine}" class="w-full mt-0.5 p-2 rounded-xl border border-slate-200 font-bold" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="font-bold text-slate-600">Normal Loan Prin (Rs.)</label>
+                <input id="editClosedNormPrin" type="number" min="0" value="${curNormPrin}" class="w-full mt-0.5 p-2 rounded-xl border border-slate-200 font-bold" />
+              </div>
+              <div>
+                <label class="font-bold text-slate-600">Normal Interest (Rs.)</label>
+                <input id="editClosedNormInt" type="number" min="0" value="${curNormInt}" class="w-full mt-0.5 p-2 rounded-xl border border-slate-200 font-bold" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="font-bold text-slate-600">Emergency Prin (Rs.)</label>
+                <input id="editClosedEmgPrin" type="number" min="0" value="${curEmgPrin}" class="w-full mt-0.5 p-2 rounded-xl border border-slate-200 font-bold" />
+              </div>
+              <div>
+                <label class="font-bold text-slate-600">Emergency Interest (Rs.)</label>
+                <input id="editClosedEmgInt" type="number" min="0" value="${curEmgInt}" class="w-full mt-0.5 p-2 rounded-xl border border-slate-200 font-bold" />
+              </div>
+            </div>
+            <div>
+              <label class="font-bold text-slate-600">Audit Reason / Remark *</label>
+              <input id="editClosedRemark" type="text" placeholder="e.g. Corrected past month saving/interest entry" class="w-full mt-0.5 p-2.5 rounded-xl border border-slate-200" required />
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <button type="button" onclick="openClosureMemberDetailModal('${closureId}')" class="py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-extrabold">← Back</button>
+              <button type="submit" class="py-2.5 rounded-2xl btn-primary-grad text-white font-extrabold">Save Past Entry</button>
+            </div>
+          </form>
+        </div>
+      `);
+
+      const form = document.getElementById('editClosedTxForm');
+      if (form) {
+        form.onsubmit = async (e) => {
+          e.preventDefault();
+          const btn = form.querySelector('button[type="submit"]');
+          const newSaving = Math.max(0, Number(document.getElementById('editClosedSaving').value) || 0);
+          const newFine = Math.max(0, Number(document.getElementById('editClosedFine').value) || 0);
+          const newNormPrin = Math.max(0, Number(document.getElementById('editClosedNormPrin').value) || 0);
+          const newNormInt = Math.max(0, Number(document.getElementById('editClosedNormInt').value) || 0);
+          const newEmgPrin = Math.max(0, Number(document.getElementById('editClosedEmgPrin').value) || 0);
+          const newEmgInt = Math.max(0, Number(document.getElementById('editClosedEmgInt').value) || 0);
+          const remark = document.getElementById('editClosedRemark').value.trim();
+
+          const dSaving = newSaving - curSaving;
+          const dFine = newFine - curFine;
+          const dNormPrin = newNormPrin - curNormPrin;
+          const dNormInt = newNormInt - curNormInt;
+          const dEmgPrin = newEmgPrin - curEmgPrin;
+          const dEmgInt = newEmgInt - curEmgInt;
+          const netDelta = dSaving + dFine + dNormPrin + dNormInt + dEmgPrin + dEmgInt;
+          const nowTs = getKathmanduTimestamp();
+
+          const ok = await runWithButtonSaving(
+            btn,
+            (draft) => {
+              // 1. Update matching verified receipt(s) for that closed month or record delta
+              const matchingRecs = draft.receipts.filter(
+                (r) =>
+                  r.memberId === memberId &&
+                  Number(r.bsYear) === Number(closure.bsYear) &&
+                  Number(r.bsMonthIndex) === Number(closure.bsMonthIndex) &&
+                  !r.isOpeningBalance &&
+                  r.status === 'VERIFIED'
+              );
+
+              if (matchingRecs.length > 0) {
+                const primaryRec = matchingRecs[0];
+                primaryRec.savingAmount = Math.max(0, (Number(primaryRec.savingAmount) || 0) + dSaving);
+                primaryRec.fineAmount = Math.max(0, (Number(primaryRec.fineAmount) || 0) + dFine);
+                primaryRec.generalPrincipal = Math.max(0, (Number(primaryRec.generalPrincipal) || 0) + dNormPrin);
+                primaryRec.generalInterest = Math.max(0, (Number(primaryRec.generalInterest) || 0) + dNormInt);
+                primaryRec.emergencyPrincipal = Math.max(0, (Number(primaryRec.emergencyPrincipal) || 0) + dEmgPrin);
+                primaryRec.emergencyInterest = Math.max(0, (Number(primaryRec.emergencyInterest) || 0) + dEmgInt);
+                primaryRec.adjustmentRemark = `Edited (${closure.label}): ${remark}`;
+                primaryRec.reviewedBy = actor.name;
+                primaryRec.reviewedAt = nowTs;
+              } else if (netDelta !== 0) {
+                draft.receipts.push({
+                  id: 'past_edit_' + Date.now(),
+                  memberId,
+                  bsYear: Number(closure.bsYear),
+                  bsMonthIndex: Number(closure.bsMonthIndex),
+                  bsDate: `${closure.bsYear}/${String(Number(closure.bsMonthIndex) + 1).padStart(2, '0')}/15`,
+                  timestampNpt: nowTs,
+                  savingAmount: newSaving,
+                  generalPrincipal: newNormPrin,
+                  generalInterest: newNormInt,
+                  emergencyPrincipal: newEmgPrin,
+                  emergencyInterest: newEmgInt,
+                  fineAmount: newFine,
+                  paymentMethod: 'Past Cycle Entry',
+                  adjustmentRemark: `Past Cycle Entry (${closure.label}): ${remark}`,
+                  status: 'VERIFIED',
+                  reviewedBy: actor.name,
+                  reviewedAt: nowTs
+                });
+              }
+
+              // 2. Adjust active/settled loan remaining principal if principal paid changed
+              if (dNormPrin !== 0) {
+                const normLoans = draft.loans.filter((l) => l.memberId === memberId && l.type !== 'EMERGENCY' && (l.status === 'DISBURSED' || l.status === 'SETTLED'));
+                if (normLoans.length > 0) {
+                  const targetLoan = normLoans[normLoans.length - 1];
+                  const nextRem = Math.max(0, Math.min(Number(targetLoan.principal) || 0, (Number(targetLoan.remainingPrincipal) || 0) - dNormPrin));
+                  targetLoan.remainingPrincipal = nextRem;
+                  targetLoan.status = nextRem <= 0 ? 'SETTLED' : 'DISBURSED';
+                }
+              }
+              if (dEmgPrin !== 0) {
+                const emgLoans = draft.loans.filter((l) => l.memberId === memberId && l.type === 'EMERGENCY' && (l.status === 'DISBURSED' || l.status === 'SETTLED'));
+                if (emgLoans.length > 0) {
+                  const targetLoan = emgLoans[emgLoans.length - 1];
+                  const nextRem = Math.max(0, Math.min(Number(targetLoan.principal) || 0, (Number(targetLoan.remainingPrincipal) || 0) - dEmgPrin));
+                  targetLoan.remainingPrincipal = nextRem;
+                  targetLoan.status = nextRem <= 0 ? 'SETTLED' : 'DISBURSED';
+                }
+              }
+
+              // 3. Update the archived closure's memberDetails & totals
+              const targetClosure = draft.cycleClosures.find((c) => c.id === closureId);
+              if (targetClosure) {
+                if (!Array.isArray(targetClosure.memberDetails)) targetClosure.memberDetails = [];
+                const updatedRow = {
+                  memberId,
+                  name: member.name,
+                  saving: newSaving,
+                  loanPrin: newNormPrin + newEmgPrin,
+                  normPrin: newNormPrin,
+                  normInt: newNormInt,
+                  emgPrin: newEmgPrin,
+                  emgInt: newEmgInt,
+                  loanInt: newNormInt + newEmgInt,
+                  fine: newFine,
+                  total: newSaving + newNormPrin + newNormInt + newEmgPrin + newEmgInt + newFine
+                };
+                const idx = targetClosure.memberDetails.findIndex((d) => d.memberId === memberId);
+                if (idx >= 0) targetClosure.memberDetails[idx] = updatedRow;
+                else targetClosure.memberDetails.push(updatedRow);
+
+                targetClosure.totalSaving = Math.max(0, (Number(targetClosure.totalSaving) || 0) + dSaving);
+                targetClosure.totalFund = Math.max(0, (Number(targetClosure.totalFund) || 0) + netDelta);
+              }
+
+              draft.activityLog.unshift({
+                id: 'act_past_edit_' + Date.now(),
+                category: 'ADJUSTMENT',
+                title: `Edited ${closure.label} entry for ${member.name}: ${remark}`,
+                amount: netDelta,
+                actor: actor.name,
+                timestampNpt: nowTs,
+                createdAt: Date.now()
+              });
+            },
+            `Updated ${closure.label} transaction for ${member.name}!`
+          );
+
+          if (ok) {
+            openClosureMemberDetailModal(closureId);
+            render();
+          }
+        };
+      }
     }
 
     function renderCommunity(user) {
@@ -4029,7 +4391,12 @@
       for (let d = 1; d <= curDays; d++) {
         const val = `${curY}-${curM}-${d}`;
         const sel = sched.year === curY && sched.monthIndex === curM && sched.day === d ? 'selected' : '';
-        meetingOptions.push(`<option value="${val}" ${sel}>${t('curMonthPrefix')}: ${getBsMonthName(curM)} ${toLocalizedDigits(d)}, ${toLocalizedDigits(curY)}</option>`);
+        meetingOptions.push(`<option value="${val}" ${sel}>${t('curMonthPrefix')}: ${formatBsYmd(curY, curM, d)}</option>`);
+      }
+      for (let d = 1; d <= nextDays; d++) {
+        const val = `${nextY}-${nextM}-${d}`;
+        const sel = sched.year === nextY && sched.monthIndex === nextM && sched.day === d ? 'selected' : '';
+        meetingOptions.push(`<option value="${val}" ${sel}>${t('nextMonthPrefix')}: ${formatBsYmd(nextY, nextM, d)}</option>`);
       }
       for (let d = 1; d <= nextDays; d++) {
         const val = `${nextY}-${nextM}-${d}`;
@@ -4211,7 +4578,14 @@
                     <h3 class="text-sm font-extrabold text-slate-900">🔍 Master Audit &amp; Reconciliation</h3>
                     <p class="text-[10px] text-slate-500">${toLocalizedDigits(auditData.entries.length)} chronological records</p>
                   </div>
-                  <button id="exportAuditCsvBtn" type="button" class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-extrabold text-[11px]">⬇️ CSV</button>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button id="exportAuditCsvBtn" type="button" class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-extrabold text-[11px]">⬇️ CSV</button>
+                    ${
+                      user.role === 'ADMIN'
+                        ? `<button id="clearAuditTrailBtn" type="button" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold text-[11px]">🗑️ Clear</button>`
+                        : ''
+                    }
+                  </div>
                 </div>
 
                 ${
@@ -4278,61 +4652,68 @@
             : sub === 'members'
             ? `
               <section class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-2xs space-y-3 text-xs">
-                <div class="flex items-center justify-between">
+                <div class="flex items-center justify-between gap-2">
                   <div>
                     <h3 class="text-sm font-extrabold text-slate-900">👥 Cooperative Members (${toLocalizedDigits(state.members.length)})</h3>
                     <p class="text-[10px] text-slate-500">Manage roles, profiles &amp; member access</p>
                   </div>
                   ${
                     canManageMembers
-                      ? `<button id="openAddMemberBtn" type="button" class="px-3 py-2 rounded-xl btn-primary-grad text-white font-extrabold text-[11px] shadow-xs">+ Add Member</button>`
+                      ? `<button id="openAddMemberBtn" type="button" class="px-3 py-2 rounded-2xl btn-primary-grad text-white font-extrabold text-[11px] shrink-0">+ Add Member</button>`
                       : ''
                   }
                 </div>
-
-                <div class="space-y-2.5">
+                <div class="space-y-2">
                   ${state.members
                     .map((m) => {
-                      const eq = computeMemberEqualEquity(m.id);
                       const canManageThis = canManageTargetMember(user, m);
+                      const avatarHtml = isSafeDataUrl(m.avatar)
+                        ? `<img src="${escapeHtml(m.avatar)}" alt="${escapeHtml(m.name)}" class="w-10 h-10 rounded-full object-cover shrink-0" />`
+                        : `<div class="w-10 h-10 rounded-full bg-indigo-100 text-indigo-800 font-extrabold text-sm flex items-center justify-center shrink-0">${escapeHtml((m.name || 'M').charAt(0).toUpperCase())}</div>`;
                       return `
-                        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-                          <div class="flex items-center justify-between gap-2">
-                            <div class="min-w-0">
-                              <div class="flex items-center gap-1.5">
-                                <p class="font-extrabold text-slate-900 truncate">${renderMemberProfileLink(m)}</p>
-                                <span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold ${
+                        <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2 w-full">
+                          <!-- Left: Borderless Profile Photo + Stacked Role Badge & Name -->
+                          <div class="flex items-center gap-2.5 min-w-0">
+                            ${avatarHtml}
+                            <div class="min-w-0 flex flex-col items-start">
+                              <div class="flex items-center gap-1">
+                                <span class="px-1.5 py-0.5 rounded-full text-[8px] font-extrabold leading-none ${
                                   m.role === 'ADMIN' ? 'bg-purple-100 text-purple-800' : m.role === 'CO_ADMIN' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-200 text-slate-700'
                                 }">${escapeHtml(m.role)}</span>
-                                ${!m.active ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-rose-100 text-rose-700">EXITED</span>` : ''}
+                                ${!m.active ? `<span class="px-1.5 py-0.5 rounded-full text-[8px] font-extrabold leading-none bg-rose-100 text-rose-700">EXITED</span>` : ''}
                               </div>
-                              <p class="text-[10px] text-slate-500 truncate">${escapeHtml(m.email || '')}${m.phone ? ` · ${escapeHtml(toLocalizedDigits(m.phone))}` : ''}</p>
+                              <p class="font-extrabold text-slate-900 text-xs truncate max-w-[125px] mt-0.5">${renderMemberProfileLink(m)}</p>
                             </div>
-                            <span class="font-extrabold text-indigo-700 shrink-0">${formatRs(eq.totalEquity)}</span>
                           </div>
 
+                          <!-- Right: Icon-Only Action Buttons in Same Row -->
                           ${
                             canManageThis
-                              ? `<div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/70">
+                              ? `<div class="flex items-center gap-1 shrink-0">
                                   ${
                                     user.role === 'ADMIN' && m.id !== user.id
-                                      ? `<select data-role-member="${m.id}" class="px-2 py-1 rounded-xl bg-white border border-slate-200 font-bold text-[10px]">
-                                          <option value="MEMBER" ${m.role === 'MEMBER' ? 'selected' : ''}>MEMBER</option>
-                                          <option value="CO_ADMIN" ${m.role === 'CO_ADMIN' ? 'selected' : ''}>CO_ADMIN</option>
-                                          <option value="ADMIN" ${m.role === 'ADMIN' ? 'selected' : ''}>ADMIN</option>
+                                      ? `<select data-role-member="${m.id}" title="Change Role" class="px-1.5 py-1 rounded-lg bg-white border border-slate-200 font-bold text-[9px]">
+                                          <option value="MEMBER" ${m.role === 'MEMBER' ? 'selected' : ''}>MEM</option>
+                                          <option value="CO_ADMIN" ${m.role === 'CO_ADMIN' ? 'selected' : ''}>CO</option>
+                                          <option value="ADMIN" ${m.role === 'ADMIN' ? 'selected' : ''}>ADM</option>
                                         </select>`
                                       : ''
                                   }
-                                  <button type="button" data-edit-member="${m.id}" class="px-2.5 py-1 rounded-xl bg-white border border-slate-200 font-bold text-[10px]">✏️ Edit</button>
-                                  <button type="button" data-reset-pin-member="${m.id}" class="px-2.5 py-1 rounded-xl bg-white border border-slate-200 font-bold text-[10px]">🔐 PIN</button>
+                                  <button type="button" data-edit-member="${m.id}" title="Edit Member" aria-label="Edit Member" class="w-7 h-7 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 flex items-center justify-center text-xs">✏️</button>
+                                  <button type="button" data-reset-pin-member="${m.id}" title="Reset PIN" aria-label="Reset PIN" class="w-7 h-7 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 flex items-center justify-center text-xs">🔐</button>
                                   ${
                                     m.id !== user.id && m.active
-                                      ? `<button type="button" data-impersonate-member="${m.id}" class="px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-bold text-[10px]">👁️ View As</button>`
+                                      ? `<button type="button" data-impersonate-member="${m.id}" title="View As Member" aria-label="View As Member" class="w-7 h-7 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 flex items-center justify-center">
+                                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5">
+                                            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path>
+                                            <circle cx="12" cy="12" r="3"></circle>
+                                          </svg>
+                                        </button>`
                                       : ''
                                   }
                                   ${
                                     user.role === 'ADMIN' && m.id !== user.id
-                                      ? `<button type="button" data-delete-member="${m.id}" class="px-2.5 py-1 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-bold text-[10px]">🗑️</button>`
+                                      ? `<button type="button" data-delete-member="${m.id}" title="Remove Member" aria-label="Remove Member" class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 flex items-center justify-center text-xs">🗑️</button>`
                                       : ''
                                   }
                                 </div>`
@@ -4352,10 +4733,20 @@
                 canEditSettings
                   ? `<section class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-2xs space-y-3 text-xs">
                       <h3 class="text-sm font-extrabold text-slate-900">1. 🏛️ Group Branding</h3>
-                      <div class="flex items-center gap-2">
-                        <label for="groupLogoFileInput" class="px-3 py-2 rounded-xl bg-indigo-50 text-indigo-800 font-bold cursor-pointer">🖼️ Upload Logo</label>
-                        <input id="groupLogoFileInput" type="file" accept="image/*" class="hidden" />
-                        ${isSafeDataUrl(state.groupLogo) ? `<button id="removeGroupLogoBtn" type="button" class="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 font-bold">Remove Logo</button>` : ''}
+                      <div class="flex items-center gap-3 p-2.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                        ${
+                          isSafeDataUrl(state.groupLogo)
+                            ? `<img id="settingsLogoPreviewImg" src="${escapeHtml(state.groupLogo)}" alt="Group Logo" class="w-14 h-14 rounded-2xl object-cover border border-indigo-200 bg-white shadow-2xs cursor-pointer shrink-0" title="Tap to preview logo" />`
+                            : `<div class="w-14 h-14 rounded-2xl bg-indigo-900 text-white flex items-center justify-center text-2xl shrink-0">🏛️</div>`
+                        }
+                        <div class="flex-1 min-w-0 space-y-1.5">
+                          <p class="text-[10px] font-bold text-slate-500 truncate">${isSafeDataUrl(state.groupLogo) ? '✅ Group logo attached (tap to zoom)' : 'No custom logo uploaded yet'}</p>
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            <label for="groupLogoFileInput" class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-extrabold cursor-pointer">🖼️ ${isSafeDataUrl(state.groupLogo) ? 'Change Logo' : 'Upload Logo'}</label>
+                            <input id="groupLogoFileInput" type="file" accept="image/*" class="hidden" />
+                            ${isSafeDataUrl(state.groupLogo) ? `<button id="removeGroupLogoBtn" type="button" class="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold">✕ Remove</button>` : ''}
+                          </div>
+                        </div>
                       </div>
                       <form id="groupBrandingForm" class="space-y-2">
                         <input id="settingGroupName" type="text" value="${escapeHtml(state.groupName)}" placeholder="Group Name" class="w-full p-2.5 rounded-xl border border-slate-200 font-bold" required />
@@ -4367,10 +4758,20 @@
                     <!-- 2. Payment QR & Bank Details -->
                     <section class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-2xs space-y-3 text-xs">
                       <h3 class="text-sm font-extrabold text-slate-900">2. 📲 Payment QR &amp; Bank Details</h3>
-                      <div class="flex items-center gap-2">
-                        <label for="paymentQrFileInput" class="px-3 py-2 rounded-xl bg-emerald-50 text-emerald-800 font-bold cursor-pointer">📲 Upload Bank / eSewa QR</label>
-                        <input id="paymentQrFileInput" type="file" accept="image/*" class="hidden" />
-                        ${isSafeDataUrl(state.paymentQrImage) ? `<button id="removePaymentQrBtn" type="button" class="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 font-bold">Remove QR</button>` : ''}
+                      <div class="flex items-center gap-3 p-2.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                        ${
+                          isSafeDataUrl(state.paymentQrImage)
+                            ? `<img id="settingsQrPreviewImg" src="${escapeHtml(state.paymentQrImage)}" alt="Payment QR" class="w-16 h-16 rounded-2xl object-contain border border-emerald-200 bg-white p-1 shadow-2xs cursor-pointer shrink-0" title="Tap to preview QR" />`
+                            : `<div class="w-16 h-16 rounded-2xl bg-emerald-50 border border-dashed border-emerald-300 text-emerald-700 flex items-center justify-center text-2xl shrink-0">📲</div>`
+                        }
+                        <div class="flex-1 min-w-0 space-y-1.5">
+                          <p class="text-[10px] font-bold text-slate-500 truncate">${isSafeDataUrl(state.paymentQrImage) ? '✅ Payment QR attached (tap to zoom)' : 'Upload Bank / eSewa / Khalti QR'}</p>
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            <label for="paymentQrFileInput" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-extrabold cursor-pointer">📲 ${isSafeDataUrl(state.paymentQrImage) ? 'Change QR' : 'Upload QR'}</label>
+                            <input id="paymentQrFileInput" type="file" accept="image/*" class="hidden" />
+                            ${isSafeDataUrl(state.paymentQrImage) ? `<button id="removePaymentQrBtn" type="button" class="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold">✕ Remove</button>` : ''}
+                          </div>
+                        </div>
                       </div>
                       <form id="paymentQrNoteForm" class="flex gap-1.5">
                         <input id="settingPaymentQrNote" type="text" value="${escapeHtml(state.paymentQrNote || '')}" placeholder="Bank A/C Name, Number or eSewa/Khalti ID..." class="flex-1 p-2.5 rounded-xl border border-slate-200" />
@@ -4449,91 +4850,80 @@
                         </div>
                         <button id="openPaymentsNowBtn" type="button" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px]">🔓 Open Now</button>
                       </div>
-                      <div class="grid grid-cols-3 gap-2">
+                      <div class="grid grid-cols-2 gap-2">
                         <button id="closeMonthlyCycleBtn" type="button" class="py-2.5 px-2 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-[11px]">🗓️ ${t('closeMonthBtn')}</button>
                         <button id="closeFiscalYearBtn" type="button" class="py-2.5 px-2 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[11px]">📕 ${t('closeFyBtn')}</button>
-                        <button id="openArchiveTabBtn" type="button" class="py-2.5 px-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-[11px]">🗂️ Archive</button>
+                      </div>
+                      <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
+                        <button id="rollbackLastCycleBtn" type="button" class="py-2.5 px-2 rounded-2xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 font-extrabold text-[11px]">⏪ Rollback Cycle</button>
+                        <button id="editPastCycleTxBtn" type="button" class="py-2.5 px-2 rounded-2xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 font-extrabold text-[11px]">✏️ Edit Past Cycle</button>
                       </div>
                     </section>`
                   : ''
               }
 
-              <!-- 5. Group Income & Expenses -->
-              ${
-                canEditSettings
-                  ? `<section class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-2xs space-y-3 text-xs">
-                      <h3 class="text-sm font-extrabold text-slate-900">5. 💹 Group Income &amp; Expenses</h3>
-                      <form id="sharedIncomeForm" class="grid grid-cols-3 gap-1.5">
-                        <input id="incTitle" type="text" placeholder="Income title..." class="col-span-2 p-2 rounded-xl border border-slate-200" required />
-                        <div class="flex gap-1">
-                          <input id="incAmt" type="number" min="1" placeholder="Rs." class="w-full p-2 rounded-xl border border-slate-200 font-bold" required />
-                          <button type="submit" class="px-2.5 rounded-xl bg-emerald-600 text-white font-extrabold">+</button>
-                        </div>
-                      </form>
-                      <form id="sharedExpenseForm" class="grid grid-cols-3 gap-1.5">
-                        <input id="expTitle" type="text" placeholder="Expense title..." class="col-span-2 p-2 rounded-xl border border-slate-200" required />
-                        <div class="flex gap-1">
-                          <input id="expAmt" type="number" min="1" placeholder="Rs." class="w-full p-2 rounded-xl border border-slate-200 font-bold" required />
-                          <button type="submit" class="px-2.5 rounded-xl bg-rose-600 text-white font-extrabold">-</button>
-                        </div>
-                      </form>
-                    </section>`
-                  : ''
-              }
-
-              <!-- 6. Role Access Control (Primary Admin Only) -->
+              <!-- 5. Role Permissions (Co-Admin & Member Access Control) -->
               ${
                 user.role === 'ADMIN'
-                  ? `<section class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-2xs space-y-3 text-xs">
-                      <h3 class="text-sm font-extrabold text-slate-900">6. 🛡️ Role Access Control</h3>
-                      <div id="rolePermissionsPanel" class="space-y-3">
-                        <div class="p-3 rounded-2xl bg-indigo-50/60 border border-indigo-100 space-y-2">
-                          <p class="font-extrabold text-indigo-900 text-[11px]">CO-ADMIN Capabilities (Instant Sync)</p>
-                          <div class="grid grid-cols-2 gap-2 text-[11px]">
-                            ${Object.entries({
-                              verifyReceipts: 'Verify Receipts',
-                              approveLoans: 'Approve Loans',
-                              inspectLedgers: 'Inspect Ledgers',
-                              directAdjustments: 'Adjust Balances',
-                              manageMembers: 'Manage Members',
-                              cycleControl: 'Cycle Control',
-                              editSettings: 'Edit Rules/Settings',
-                              viewAudit: 'View Master Audit'
-                            })
-                              .map(
-                                ([k, lbl]) => `
-                                  <label class="flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer">
-                                    <input type="checkbox" data-perm-role="CO_ADMIN" data-perm-key="${k}" ${perms.CO_ADMIN[k] ? 'checked' : ''} class="w-4 h-4 accent-indigo-600 rounded" />
-                                    <span>${lbl}</span>
-                                  </label>
-                                `
-                              )
-                              .join('')}
-                          </div>
+                  ? `<section id="rolePermissionsPanel" class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-2xs space-y-3 text-xs">
+                      <div class="flex items-center justify-between gap-2">
+                        <div>
+                          <h3 class="text-sm font-extrabold text-slate-900">5. 🛡️ Role Permissions (RBAC)</h3>
+                          <p class="text-[10px] text-slate-500">Control what Co-Admins &amp; Members can access</p>
                         </div>
-                        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-                          <p class="font-extrabold text-slate-800 text-[11px]">MEMBER Capabilities (Instant Sync)</p>
-                          <div class="grid grid-cols-2 gap-2 text-[11px]">
-                            ${Object.entries({
-                              submitReceipts: 'Submit Receipts',
-                              applyLoans: 'Apply for Loans',
-                              createPosts: 'Create Posts',
-                              commentPosts: 'Comment on Posts',
-                              exportLedger: 'Export Statement'
-                            })
-                              .map(
-                                ([k, lbl]) => `
-                                  <label class="flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer">
-                                    <input type="checkbox" data-perm-role="MEMBER" data-perm-key="${k}" ${perms.MEMBER[k] ? 'checked' : ''} class="w-4 h-4 accent-indigo-600 rounded" />
-                                    <span>${lbl}</span>
-                                  </label>
-                                `
-                              )
-                              .join('')}
-                          </div>
-                        </div>
-                        <button id="saveRolePermissionsBtn" type="button" class="w-full py-2.5 rounded-2xl btn-primary-grad text-white font-extrabold">Save Role Permissions</button>
+                        <span class="px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-800 font-extrabold text-[10px]">Primary Admin</span>
                       </div>
+
+                      <!-- Co-Admin Permissions -->
+                      <div class="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 space-y-2">
+                        <p class="text-[10px] font-extrabold text-indigo-900 uppercase tracking-wide">👮 Co-Admin Permissions</p>
+                        <div class="grid grid-cols-2 gap-2 text-[11px]">
+                          ${[
+                            { key: 'verifyReceipts', label: 'Verify Receipts' },
+                            { key: 'approveLoans', label: 'Approve / Disburse Loans' },
+                            { key: 'inspectLedgers', label: 'Inspect Member Ledgers' },
+                            { key: 'directAdjustments', label: 'Direct Adjustments & Exit' },
+                            { key: 'manageMembers', label: 'Manage Members' },
+                            { key: 'cycleControl', label: 'Cycle & Rollback Control' },
+                            { key: 'editSettings', label: 'Edit Group Settings' },
+                            { key: 'viewAudit', label: 'View Master Audit' }
+                          ]
+                            .map(
+                              (item) => `
+                                <label class="flex items-center gap-2 p-2 rounded-xl bg-white border border-indigo-100 cursor-pointer select-none">
+                                  <input type="checkbox" data-perm-role="CO_ADMIN" data-perm-key="${item.key}" ${perms.CO_ADMIN[item.key] !== false ? 'checked' : ''} class="rounded text-indigo-600 focus:ring-indigo-500" />
+                                  <span class="font-bold text-slate-800 leading-tight">${item.label}</span>
+                                </label>
+                              `
+                            )
+                            .join('')}
+                        </div>
+                      </div>
+
+                      <!-- Member Permissions -->
+                      <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+                        <p class="text-[10px] font-extrabold text-slate-700 uppercase tracking-wide">👤 Member Permissions</p>
+                        <div class="grid grid-cols-2 gap-2 text-[11px]">
+                          ${[
+                            { key: 'submitReceipts', label: 'Submit Payment Receipts' },
+                            { key: 'applyLoans', label: 'Apply for Loans' },
+                            { key: 'createPosts', label: 'Create Community Posts' },
+                            { key: 'commentPosts', label: 'Comment on Posts' },
+                            { key: 'exportLedger', label: 'Export / Share Ledger' }
+                          ]
+                            .map(
+                              (item) => `
+                                <label class="flex items-center gap-2 p-2 rounded-xl bg-white border border-slate-200/80 cursor-pointer select-none">
+                                  <input type="checkbox" data-perm-role="MEMBER" data-perm-key="${item.key}" ${perms.MEMBER[item.key] !== false ? 'checked' : ''} class="rounded text-indigo-600 focus:ring-indigo-500" />
+                                  <span class="font-bold text-slate-800 leading-tight">${item.label}</span>
+                                </label>
+                              `
+                            )
+                            .join('')}
+                        </div>
+                      </div>
+
+                      <button id="saveRolePermissionsBtn" type="button" class="w-full py-2.5 rounded-2xl btn-primary-grad text-white font-extrabold shadow-xs">Save Role Permissions</button>
                     </section>`
                   : ''
               }
@@ -4551,21 +4941,28 @@
                 <button id="downloadLiveHtmlBtn" type="button" class="w-full py-2.5 px-3 rounded-xl btn-primary-grad text-white font-extrabold shadow-xs">🌐 Download Live HTML (With Firebase)</button>
                 ${
                   user.role === 'ADMIN'
-                    ? `<label for="importJsonBackupFile" class="block w-full py-2.5 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-center font-bold text-slate-700 cursor-pointer">📤 ${t('restoreJsonBtn')}</label>
-                       <input id="importJsonBackupFile" type="file" accept=".json" class="hidden" />`
+                    ? `<label for="importJsonBackupFile" class="block w-full py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-center cursor-pointer">📤 ${t('restoreJsonBtn')}</label>
+                       <input id="importJsonBackupFile" type="file" accept=".json,application/json" class="hidden" />`
                     : ''
                 }
               </section>
 
-              <!-- 8. Member Login Tracking & Danger Zone (Primary Admin) -->
+              <!-- 8. Login Traces & 9. Danger Zone (Primary Admin) -->
               ${
                 user.role === 'ADMIN'
                   ? `<section class="bg-white rounded-[1.75rem] p-4 border border-slate-200/80 shadow-xs space-y-3 text-xs">
                       <button id="toggleLoginLogPanelBtn" type="button" class="w-full flex items-center justify-between gap-2 text-left">
                         <div class="flex items-center gap-2.5 min-w-0">
-                          <div class="w-9 h-9 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-base shrink-0">🛡️</div>
+                          <div class="w-9 h-9 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5" aria-hidden="true">
+                              <path d="M7.5 14c-1.5 0-2.5-1.4-2.5-3.4 0-2.4 1.1-4.6 2.6-4.6 1.4 0 2.3 1.7 2.1 4-.1 1.3-.6 2.3-.6 3.1 0 .6-.7.9-1.6.9Z"></path>
+                              <path d="M6.4 16.5c-.8 0-1.4.7-1.4 1.6 0 1 .7 1.9 1.6 1.9.9 0 1.5-.8 1.5-1.7 0-.9-.7-1.8-1.7-1.8Z"></path>
+                              <path d="M16.5 11c1.5 0 2.5-1.4 2.5-3.4 0-2.4-1.1-4.6-2.6-4.6-1.4 0-2.3 1.7-2.1 4 .1 1.3.6 2.3.6 3.1 0 .6.7.9 1.6.9Z"></path>
+                              <path d="M17.6 13.5c.8 0 1.4.7 1.4 1.6 0 1-.7 1.9-1.6 1.9-.9 0-1.5-.8-1.5-1.7 0-.9.7-1.8 1.7-1.8Z"></path>
+                            </svg>
+                          </div>
                           <div class="min-w-0">
-                            <h3 class="text-sm font-extrabold text-slate-900 truncate">Member Login Tracking</h3>
+                            <h3 class="text-sm font-extrabold text-slate-900 truncate">8. Login Traces</h3>
                             <p class="text-[11px] font-medium text-slate-500 truncate">Device model, browser, IP &amp; attempts</p>
                           </div>
                         </div>
@@ -4658,7 +5055,7 @@
                     </section>
 
                     <section class="bg-rose-50/70 rounded-3xl p-4 border border-rose-200 space-y-2.5 text-xs">
-                      <h3 class="text-sm font-extrabold text-rose-900">⚠️ Danger Zone</h3>
+                      <h3 class="text-sm font-extrabold text-rose-900">9. ⚠️ Danger Zone</h3>
                       <div class="grid grid-cols-2 gap-2">
                         <button id="resetAllTransactionsBtn" type="button" class="py-2.5 px-2 rounded-xl bg-amber-600 text-white font-extrabold text-[11px]">🧹 Reset Balances</button>
                         <button id="hardResetRoomBtn" type="button" class="py-2.5 px-2 rounded-xl bg-rose-700 text-white font-extrabold text-[11px]">💣 Factory Reset</button>
@@ -4914,7 +5311,6 @@
     }
 
     function openProfileModal(user) {
-      const eq = computeMemberEqualEquity(user.id);
       openModal(`
         <div class="space-y-3.5 text-xs">
           <div class="flex items-center justify-between border-b border-slate-100 pb-2">
@@ -4935,10 +5331,9 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-2 gap-2">
-            <label for="profileAvatarFileInput" class="py-2 px-3 rounded-xl bg-indigo-50 text-indigo-800 font-extrabold text-center cursor-pointer">📷 Change Photo</label>
+          <div>
+            <label for="profileAvatarFileInput" class="block w-full py-2 px-3 rounded-xl bg-indigo-50 text-indigo-800 font-extrabold text-center cursor-pointer">📷 Change Photo</label>
             <input id="profileAvatarFileInput" type="file" accept="image/*" class="hidden" />
-            <button id="profileInstallAppBtn" type="button" class="py-2 px-3 rounded-xl bg-slate-100 text-slate-800 font-extrabold">📲 Install App</button>
           </div>
 
           <form id="profileUpdateForm" class="space-y-2">
@@ -4961,9 +5356,8 @@
             <button type="submit" class="w-full py-2.5 rounded-xl btn-primary-grad text-white font-extrabold">Update Password</button>
           </form>
 
-          <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
-            <span class="text-slate-500">Net Equity: <b class="text-indigo-700">${formatRs(eq.totalEquity)}</b></span>
-            <button id="profileSignOutBtn" type="button" class="px-4 py-2 rounded-xl bg-rose-600 text-white font-extrabold">🚪 Sign Out</button>
+          <div class="pt-2 border-t border-slate-100 flex items-center justify-end text-[11px]">
+            <button id="profileSignOutBtn" type="button" class="w-full py-2.5 rounded-xl bg-rose-600 text-white font-extrabold">🚪 Sign Out</button>
           </div>
         </div>
       `);
@@ -4983,9 +5377,6 @@
           render();
         };
       }
-
-      const instBtn = document.getElementById('profileInstallAppBtn');
-      if (instBtn) instBtn.onclick = () => openInstallHomeScreenModal();
 
       const profForm = document.getElementById('profileUpdateForm');
       if (profForm) {
@@ -5822,7 +6213,7 @@
               )
           );
           const namesStr = pendingList.map((m) => m.name).join(', ') || 'None';
-          const msg = `🔔 *${state.groupName}* — ${getBsMonthName(curM)} ${curY} Reminder\n\nPending Members (${pendingList.length}): ${namesStr}\nMonthly Deposit: ${formatRs(state.rules.monthlyDepositAmount)}\nNext Meeting: ${sched.label}\n\nPlease submit your receipt in the NABHS app. 🙏`;
+          const msg = `🔔 *${state.groupName}* — ${formatBsYm(curY, curM)} Reminder\n\nPending Members (${pendingList.length}): ${namesStr}\nMonthly Deposit: ${formatRs(state.rules.monthlyDepositAmount)}\nNext Meeting: ${sched.label}\n\nPlease submit your receipt in the NABHS app. 🙏`;
           window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
         };
       }
@@ -6343,25 +6734,79 @@
         csvBtn.onclick = () => {
           const mid = csvBtn.getAttribute('data-csv-member');
           const m = state.members.find((x) => x.id === mid) || user;
-          const recs = state.receipts.filter((r) => r.memberId === m.id && r.status === 'VERIFIED');
-          const rows = [['Date_BS', 'Method', 'Saving', 'Normal_Prin', 'Normal_Int', 'Emg_Prin', 'Emg_Int', 'Fine']];
+          const eq = computeMemberEqualEquity(m.id);
+          const recs = state.receipts.filter((r) => r.memberId === m.id && r.status === 'VERIFIED' && !r.archivedInFiscalYear);
+          const lns = state.loans.filter((l) => l.memberId === m.id && (l.status === 'DISBURSED' || l.status === 'SETTLED'));
+
+          const rawRows = [];
           recs.forEach((r) => {
+            const saving = Number(r.savingAmount) || 0;
+            const genPrin = Number(r.generalPrincipal) || 0;
+            const genInt = Number(r.generalInterest) || 0;
+            const emgPrin = Number(r.emergencyPrincipal) || 0;
+            const emgInt = Number(r.emergencyInterest) || 0;
+            const fine = Number(r.fineAmount) || 0;
+            const tot = saving + genPrin + genInt + emgPrin + emgInt + fine;
+            const typeParts = [];
+            if (r.isOpeningBalance) typeParts.push('Opening Balance');
+            else if (r.isDirectAdjustment) typeParts.push(r.adjustmentRemark || 'Adjustment');
+            else {
+              if (saving !== 0) typeParts.push('Saving');
+              if (genPrin > 0) typeParts.push('Normal Loan Prin');
+              if (genInt > 0) typeParts.push('Normal Interest');
+              if (emgPrin > 0) typeParts.push('Emergency Prin');
+              if (emgInt > 0) typeParts.push('Emergency Interest');
+              if (fine > 0) typeParts.push('Fine');
+            }
+            rawRows.push({
+              date: r.timestampNpt || r.bsDate || '',
+              type: typeParts.join(' + ') || 'Payment',
+              method: r.paymentMethod || '',
+              amount: tot,
+              equityDelta: saving
+            });
+          });
+          lns.forEach((l) => {
+            const prin = Number(l.principal) || 0;
+            rawRows.push({
+              date: l.disbursedAt || l.timestampNpt || l.issuedDateStr || '',
+              type: l.type === 'EMERGENCY' ? 'Emergency Loan Issued' : 'Normal Loan Issued',
+              method: l.purpose || '',
+              amount: -prin,
+              equityDelta: 0
+            });
+          });
+
+          let runBal = 0;
+          const rows = [
+            [`"Group Name"`, `"${String(state.groupName || '').replace(/"/g, '""')}"`],
+            [`"Group Subtitle"`, `"${String(state.groupSubtitle || '').replace(/"/g, '""')}"`],
+            [`"Group Logo (Data URI)"`, `"${isSafeDataUrl(state.groupLogo) ? String(state.groupLogo).replace(/"/g, '""') : 'No custom logo uploaded'}"`],
+            [`"Member Statement"`, `"${String(m.name || '').replace(/"/g, '""')} (@${String(m.username || '').replace(/"/g, '""')})"`],
+            [`"Fiscal Year"`, `"FY ${getActiveFiscalYear()} B.S."`],
+            [`"Net Equity"`, `${eq.totalEquity}`, `"Base Saving"`, `${eq.equalBaseSaving}`, `"Profit Share"`, `${eq.equalProfitShare}`],
+            [],
+            [`"-- Transaction details --"`],
+            ['Date', 'Type', 'Method / Note', 'Amount (Rs.)', 'Balance (Rs.)']
+          ];
+
+          rawRows.forEach((item) => {
+            runBal += item.equityDelta;
             rows.push([
-              `"${r.timestampNpt || r.bsDate || ''}"`,
-              `"${r.paymentMethod || ''}"`,
-              r.savingAmount || 0,
-              r.generalPrincipal || 0,
-              r.generalInterest || 0,
-              r.emergencyPrincipal || 0,
-              r.emergencyInterest || 0,
-              r.fineAmount || 0
+              `"${String(item.date).replace(/"/g, '""')}"`,
+              `"${String(item.type).replace(/"/g, '""')}"`,
+              `"${String(item.method).replace(/"/g, '""')}"`,
+              item.amount,
+              runBal
             ]);
           });
-          const blob = new Blob([rows.map((r) => r.join(',')).join('\n')], { type: 'text/csv' });
+
+          const blob = new Blob(['\uFEFF' + rows.map((r) => r.join(',')).join('\n')], { type: 'text/csv;charset=utf-8;' });
           const a = document.createElement('a');
           a.href = URL.createObjectURL(blob);
           a.download = `${m.username || 'member'}_ledger.csv`;
           a.click();
+          showToast('Statement CSV with group details & logo downloaded!', 'success');
         };
       }
 
@@ -6721,6 +7166,45 @@
           a.download = `nabhs_master_audit_chronological_${getActiveFiscalYear()}.csv`;
           a.click();
           showToast('Chronological master audit CSV downloaded!', 'success');
+        };
+      }
+
+      const clearAuditTrailBtn = document.getElementById('clearAuditTrailBtn');
+      if (clearAuditTrailBtn) {
+        clearAuditTrailBtn.onclick = () => {
+          openModal(`
+            <div class="space-y-3 text-xs">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 class="text-base font-extrabold text-rose-800">🗑️ Clear Audit Trail Logs?</h3>
+                <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
+              </div>
+              <p class="text-slate-600 leading-relaxed">
+                This will clear all recorded audit &amp; activity log entries from Firestore while keeping member balances, active loans, and financial statements intact.
+              </p>
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <button type="button" onclick="closeModal()" class="py-2.5 rounded-2xl bg-slate-100 font-bold">Cancel</button>
+                <button id="confirmClearAuditTrailBtn" type="button" class="py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold">Clear Audit Logs</button>
+              </div>
+            </div>
+          `);
+          const cbtn = document.getElementById('confirmClearAuditTrailBtn');
+          if (cbtn) {
+            cbtn.onclick = async () => {
+              const ok = await runWithButtonSaving(
+                cbtn,
+                (draft) => {
+                  draft.activityLog = [];
+                },
+                'Audit trail logs cleared.'
+              );
+              if (ok) {
+                state.auditPage = 1;
+                state.homeActivityPage = 1;
+                closeModal();
+                render();
+              }
+            };
+          }
         };
       }
 
@@ -7152,6 +7636,22 @@
       });
 
       // Settings: Branding, QR, Rules, Cycle Control, Income/Expense, Backup, Danger Zone
+      const settingsLogoPreview = document.getElementById('settingsLogoPreviewImg');
+      if (settingsLogoPreview && isSafeDataUrl(state.groupLogo)) {
+        settingsLogoPreview.onclick = () => {
+          openModal(`
+            <div class="space-y-3 text-xs text-center">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 class="text-base font-extrabold text-slate-900">🏛️ Group Logo Preview</h3>
+                <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
+              </div>
+              <img src="${escapeHtml(state.groupLogo)}" alt="Group Logo" class="w-48 h-48 object-contain rounded-3xl border border-slate-200 bg-slate-50 p-2 mx-auto shadow-sm" />
+              <p class="font-bold text-slate-700">${escapeHtml(state.groupName)}</p>
+            </div>
+          `);
+        };
+      }
+
       const logoInp = document.getElementById('groupLogoFileInput');
       if (logoInp) {
         logoInp.onchange = async (e) => {
@@ -7159,9 +7659,12 @@
           if (!file) return;
           const compressed = await compressImageFile(file, 260);
           if (!compressed) return;
+          state.groupLogo = compressed;
+          syncPwaManifestAndIcons();
+          render();
           await commitCloudMutation((draft) => {
             draft.groupLogo = compressed;
-          }, 'Group logo updated!');
+          }, 'Group logo attached & saved!');
           syncPwaManifestAndIcons();
           render();
         };
@@ -7196,6 +7699,22 @@
         };
       }
 
+      const settingsQrPreview = document.getElementById('settingsQrPreviewImg');
+      if (settingsQrPreview && isSafeDataUrl(state.paymentQrImage)) {
+        settingsQrPreview.onclick = () => {
+          openModal(`
+            <div class="space-y-3 text-xs text-center">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 class="text-base font-extrabold text-slate-900">📲 Payment QR Preview</h3>
+                <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
+              </div>
+              <img src="${escapeHtml(state.paymentQrImage)}" alt="Payment QR" class="w-full max-h-80 object-contain rounded-2xl border border-slate-200 bg-white p-2 mx-auto" />
+              <p class="font-bold text-slate-700">${escapeHtml(state.paymentQrNote || 'Scan this QR in Pay/Loan tab')}</p>
+            </div>
+          `);
+        };
+      }
+
       const qrInp = document.getElementById('paymentQrFileInput');
       if (qrInp) {
         qrInp.onchange = async (e) => {
@@ -7203,9 +7722,11 @@
           if (!file) return;
           const compressed = await compressImageFile(file, 520);
           if (!compressed) return;
+          state.paymentQrImage = compressed;
+          render();
           await commitCloudMutation((draft) => {
             draft.paymentQrImage = compressed;
-          }, 'Payment QR updated!');
+          }, 'Payment QR attached & saved!');
           render();
         };
       }
@@ -7320,321 +7841,58 @@
 
       const openPayNowBtn = document.getElementById('openPaymentsNowBtn');
       if (openPayNowBtn) {
-        openPayNowBtn.onclick = async () => {
+        openPayNowBtn.onclick = () => {
           const sched = getActiveMeetingSchedule();
-          const targetMonthLabel = `${getBsMonthName(sched.monthIndex)} ${toLocalizedDigits(sched.year)}`;
-          const nowTs = getKathmanduTimestamp();
-          await runWithButtonSaving(
-            openPayNowBtn,
-            (draft) => {
-              draft.rules.paymentOpenYear = sched.year;
-              draft.rules.paymentOpenMonthIndex = sched.monthIndex;
-              draft.notifications.unshift({
-                id: 'notif_open_' + Date.now(),
-                targetUserId: 'ALL',
-                type: 'PAYMENT_OPEN',
-                title: `🔓 Monthly Payments Open! (${targetMonthLabel})`,
-                body: `Monthly saving (${formatRs(draft.rules.monthlyDepositAmount)}) and loan repayments for ${targetMonthLabel} are now open.`,
-                readBy: [],
-                timestampNpt: nowTs,
-                createdAt: Date.now()
-              });
-              draft.posts.unshift({
-                id: 'post_open_' + Date.now(),
-                authorId: 'AI_BOT',
-                category: 'UPDATE',
-                title: `🔓 Monthly Payments Open! (${targetMonthLabel})`,
-                body: `Namaste members! Monthly saving (${formatRs(draft.rules.monthlyDepositAmount)}) and loan installment payments for ${targetMonthLabel} are now open. Please upload your payment receipt in the Pay/Loan tab.`,
-                reactions: { '👍': [], '🙏': [] },
-                pollOptions: [],
-                comments: [],
-                timestampNpt: nowTs,
-                createdAt: Date.now()
-              });
-            },
-            `Payments opened for ${targetMonthLabel}!`
-          );
-          render();
-        };
-      }
-
-      const closeMonthBtn = document.getElementById('closeMonthlyCycleBtn');
-      if (closeMonthBtn) {
-        closeMonthBtn.onclick = async () => {
-          const summary = computeFinancialSummary();
-          const sched = getActiveMeetingSchedule();
-          const closedYear = Number(sched.year) || Number(state.currentBsYear);
-          const closedMonthIdx = sched.monthIndex !== null && sched.monthIndex !== undefined
-            ? Number(sched.monthIndex)
-            : Number(state.currentBsMonthIndex);
-          const closedMonthLabel = `${getBsMonthName(closedMonthIdx)} ${closedYear} B.S.`;
-          const nextMonthIdx = (closedMonthIdx + 1) % 12;
-          const nextMonthYear = closedMonthIdx === 11 ? closedYear + 1 : closedYear;
-          const nextFirstFriday = getFirstFridayOfBsMonth(nextMonthYear, nextMonthIdx);
-          const nowTs = getKathmanduTimestamp();
-
-          // Build per-member snapshot for this closed month
-          const activeMembersList = state.members.filter((m) => m.active);
-          const monthVerifiedRecs = state.receipts.filter(
-            (r) =>
-              Number(r.bsYear) === closedYear &&
-              Number(r.bsMonthIndex) === closedMonthIdx &&
-              !r.isDirectAdjustment &&
-              !r.isOpeningBalance &&
-              !r.archivedInFiscalYear &&
-              r.status === 'VERIFIED'
-          );
-          const monthIncomes = (state.incomes || []).filter((i) => !i.archivedInFiscalYear);
-          const monthExpenses = (state.expenses || []).filter((e) => !e.archivedInFiscalYear);
-
-          const memberDetails = activeMembersList.map((m) => {
-            const mRecs = monthVerifiedRecs.filter((r) => r.memberId === m.id);
-            const saving = mRecs.reduce((s, r) => s + (Number(r.savingAmount) || 0), 0);
-            const normPrin = mRecs.reduce((s, r) => s + (Number(r.generalPrincipal) || 0), 0);
-            const normInt = mRecs.reduce((s, r) => s + (Number(r.generalInterest) || 0), 0);
-            const emgPrin = mRecs.reduce((s, r) => s + (Number(r.emergencyPrincipal) || 0), 0);
-            const emgInt = mRecs.reduce((s, r) => s + (Number(r.emergencyInterest) || 0), 0);
-            const fine = mRecs.reduce((s, r) => s + (Number(r.fineAmount) || 0), 0);
-            return {
-              memberId: m.id,
-              name: m.name,
-              saving,
-              loanPrin: normPrin + emgPrin,
-              normPrin,
-              normInt,
-              emgPrin,
-              emgInt,
-              loanInt: normInt + emgInt,
-              fine,
-              total: saving + normPrin + normInt + emgPrin + emgInt + fine
-            };
-          });
-
-          const totals = memberDetails.reduce(
-            (acc, md) => ({
-              saving: acc.saving + md.saving,
-              normPrin: acc.normPrin + md.normPrin,
-              normInt: acc.normInt + md.normInt,
-              emgPrin: acc.emgPrin + md.emgPrin,
-              emgInt: acc.emgInt + md.emgInt,
-              fine: acc.fine + md.fine
-            }),
-            { saving: 0, normPrin: 0, normInt: 0, emgPrin: 0, emgInt: 0, fine: 0 }
-          );
-          const totalIncome = monthIncomes.reduce((s, i) => s + (Number(i.amount) || 0), 0);
-          const totalExpense = monthExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
-
-          const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-          const csvRows = [
-            [
-              'Member',
-              'Saving_Rs',
-              'Loan_Installment_Paid_Rs',
-              'Loan_Interest_Rs',
-              'Emergency_Loan_Paid_Rs',
-              'Emergency_Interest_Rs',
-              'Fine_Rs',
-              'Member_Total_Rs'
-            ]
-          ];
-          memberDetails.forEach((md) => {
-            csvRows.push([
-              csvEscape(md.name),
-              md.saving,
-              md.normPrin,
-              md.normInt,
-              md.emgPrin,
-              md.emgInt,
-              md.fine,
-              md.total
-            ]);
-          });
-          csvRows.push([
-            csvEscape('TOTAL_MEMBERS'),
-            totals.saving,
-            totals.normPrin,
-            totals.normInt,
-            totals.emgPrin,
-            totals.emgInt,
-            totals.fine,
-            totals.saving + totals.normPrin + totals.normInt + totals.emgPrin + totals.emgInt + totals.fine
-          ]);
-          csvRows.push([]);
-          csvRows.push(['Category', 'Title', 'Amount_Rs', 'Recorded_By', 'Timestamp']);
-          monthIncomes.forEach((inc) => {
-            csvRows.push([csvEscape('INCOME'), csvEscape(inc.title || 'Income'), Number(inc.amount) || 0, csvEscape(inc.addedBy || 'Admin'), csvEscape(inc.timestampNpt || '')]);
-          });
-          monthExpenses.forEach((exp) => {
-            csvRows.push([csvEscape('EXPENSE'), csvEscape(exp.title || 'Expense'), -(Number(exp.amount) || 0), csvEscape(exp.addedBy || 'Admin'), csvEscape(exp.timestampNpt || '')]);
-          });
-          const csvText = csvRows.map((r) => r.join(',')).join('\n');
-          const csvDataUrl = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csvText);
-          const csvFileName = `NABHS_Monthly_Ledger_${closedYear}_${String(closedMonthIdx + 1).padStart(2, '0')}.csv`;
-
-          const summaryBody = [
-            `Monthly closing summary for ${closedMonthLabel} (closed by ${user.name}):`,
-            `• Savings: ${formatRs(totals.saving)}`,
-            `• Loan Installments Paid: ${formatRs(totals.normPrin)} | Loan Interest: ${formatRs(totals.normInt)}`,
-            `• Emergency Loan Paid: ${formatRs(totals.emgPrin)} | Emergency Interest: ${formatRs(totals.emgInt)}`,
-            `• Fines: ${formatRs(totals.fine)}`,
-            `• Shared Income: ${formatRs(totalIncome)} | Shared Expenses: ${formatRs(totalExpense)}`,
-            `• Total Group Fund: ${formatRs(summary.totalGroupFund)}`
-          ].join('\n');
-
-          await runWithButtonSaving(
-            closeMonthBtn,
-            (draft) => {
-              draft.cycleClosures.unshift({
-                id: 'close_m_' + Date.now(),
-                type: 'MONTHLY',
-                bsYear: closedYear,
-                bsMonthIndex: closedMonthIdx,
-                label: closedMonthLabel,
-                totalFund: summary.totalGroupFund,
-                totalSaving: summary.totalVerifiedSaving,
-                totalIncome,
-                totalExpense,
-                memberDetails,
-                csvFileName,
-                csvDataUrl,
-                closedBy: user.name,
-                timestampNpt: nowTs
-              });
-              draft.posts.unshift({
-                id: 'post_close_' + Date.now(),
-                authorId: user.id,
-                category: 'UPDATE',
-                title: `📊 Monthly Summary & Ledger — ${closedMonthLabel}`,
-                body: summaryBody,
-                attachment: {
-                  name: csvFileName,
-                  type: 'text/csv',
-                  dataUrl: csvDataUrl
-                },
-                reactions: { '👍': [], '🙏': [], '🎉': [] },
-                pollOptions: [],
-                comments: [],
-                timestampNpt: nowTs,
-                createdAt: Date.now()
-              });
-              draft.notifications.unshift({
-                id: 'notif_close_' + Date.now(),
-                targetUserId: 'ALL',
-                type: 'CYCLE_CLOSED',
-                title: `📊 ${closedMonthLabel} Closed & Archived`,
-                body: `Monthly summary and CSV ledger have been posted to Community.`,
-                readBy: [],
-                timestampNpt: nowTs,
-                createdAt: Date.now()
-              });
-              draft.rules.meetingYear = nextMonthYear;
-              draft.rules.meetingMonthIndex = nextMonthIdx;
-              draft.rules.meetingDayBs = nextFirstFriday;
-              draft.rules.paymentOpenYear = null;
-              draft.rules.paymentOpenMonthIndex = null;
-            },
-            `${closedMonthLabel} archived & CSV summary posted to Community!`
-          );
-          render();
-        };
-      }
-
-      const closeFyBtn = document.getElementById('closeFiscalYearBtn');
-      if (closeFyBtn) {
-        closeFyBtn.onclick = () => {
-          const fy = getActiveFiscalYear();
-          const summary = computeFinancialSummary();
+          const targetMonthLabel = formatBsYm(sched.year, sched.monthIndex);
           openModal(`
             <div class="space-y-3 text-xs">
               <div class="flex items-center justify-between border-b border-slate-100 pb-2">
-                <h3 class="text-base font-extrabold text-amber-900">📕 Close Fiscal Year ${toLocalizedDigits(fy)} B.S.</h3>
+                <h3 class="text-base font-extrabold text-emerald-900">🔓 Confirm Open Payments</h3>
                 <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
               </div>
               <p class="text-slate-600 leading-relaxed">
-                This will archive Fiscal Year <b>${toLocalizedDigits(fy)}</b>, roll each active member's Net Equity (<b>${formatRs(summary.totalGroupFund)}</b> total) into Opening Balance for FY <b>${toLocalizedDigits(fy + 1)}</b>, and carry forward active loans.
+                Are you sure you want to open the monthly payment window for <b>${escapeHtml(targetMonthLabel)}</b> now? This will allow members to submit receipts and post an announcement &amp; alert to everyone.
               </p>
-              <button id="confirmCloseFyBtn" type="button" class="w-full py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold">Confirm &amp; Close Fiscal Year</button>
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <button type="button" onclick="closeModal()" class="py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-extrabold">Cancel</button>
+                <button id="confirmOpenPaymentsNowBtn" type="button" class="py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold">🔓 Yes, Open Now</button>
+              </div>
             </div>
           `);
 
-          const cbtn = document.getElementById('confirmCloseFyBtn');
-          if (cbtn) {
-            cbtn.onclick = async () => {
+          const confirmOpenBtn = document.getElementById('confirmOpenPaymentsNowBtn');
+          if (confirmOpenBtn) {
+            confirmOpenBtn.onclick = async () => {
               const nowTs = getKathmanduTimestamp();
-              const activeMems = state.members.filter((m) => m.active);
-              const memberSnapshots = activeMems.map((m) => ({
-                member: m,
-                eq: computeMemberEqualEquity(m.id)
-              }));
-
-              const fyMemberDetails = memberSnapshots.map(({ member, eq }) => {
-                const mLoans = getMemberActiveLoans(member.id);
-                const remLoan = [...mLoans.general, ...mLoans.emergency].reduce(
-                  (s, l) => s + (Number(l.remainingPrincipal) || 0),
-                  0
-                );
-                return {
-                  memberId: member.id,
-                  name: member.name,
-                  saving: eq.equalBaseSaving,
-                  profitShare: eq.equalProfitShare,
-                  netEquity: eq.totalEquity,
-                  remainingLoan: remLoan,
-                  total: eq.totalEquity
-                };
-              });
-
               const ok = await runWithButtonSaving(
-                cbtn,
+                confirmOpenBtn,
                 (draft) => {
-                  draft.cycleClosures.unshift({
-                    id: 'close_fy_' + Date.now(),
-                    type: 'FISCAL_YEAR',
-                    bsYear: fy,
-                    label: `Fiscal Year ${fy} B.S.`,
-                    totalFund: summary.totalGroupFund,
-                    totalSaving: summary.totalVerifiedSaving,
-                    memberDetails: fyMemberDetails,
-                    closedBy: user.name,
-                    timestampNpt: nowTs
+                  draft.rules.paymentOpenYear = sched.year;
+                  draft.rules.paymentOpenMonthIndex = sched.monthIndex;
+                  draft.notifications.unshift({
+                    id: 'notif_open_' + Date.now(),
+                    targetUserId: 'ALL',
+                    type: 'PAYMENT_OPEN',
+                    title: `🔓 Monthly Payments Open! (${targetMonthLabel})`,
+                    body: `Monthly saving (${formatRs(draft.rules.monthlyDepositAmount)}) and loan repayments for ${targetMonthLabel} are now open.`,
+                    readBy: [],
+                    timestampNpt: nowTs,
+                    createdAt: Date.now()
                   });
-                  draft.receipts.forEach((r) => {
-                    if (!r.archivedInFiscalYear) r.archivedInFiscalYear = fy;
-                  });
-                  draft.incomes.forEach((i) => {
-                    if (!i.archivedInFiscalYear) i.archivedInFiscalYear = fy;
-                  });
-                  draft.expenses.forEach((e) => {
-                    if (!e.archivedInFiscalYear) e.archivedInFiscalYear = fy;
-                  });
-                  const nextFy = fy + 1;
-                  draft.rules.activeFiscalYear = nextFy;
-                  memberSnapshots.forEach(({ member, eq }, idx) => {
-                    if (eq.totalEquity > 0) {
-                      draft.receipts.push({
-                        id: `ob_fy_${nextFy}_${idx}_${Date.now()}`,
-                        memberId: member.id,
-                        bsYear: nextFy,
-                        bsMonthIndex: 0,
-                        bsDate: `B.S. ${nextFy}/01/01`,
-                        timestampNpt: nowTs,
-                        savingAmount: eq.totalEquity,
-                        generalPrincipal: 0,
-                        generalInterest: 0,
-                        emergencyPrincipal: 0,
-                        emergencyInterest: 0,
-                        fineAmount: 0,
-                        paymentMethod: 'Opening Balance',
-                        adjustmentRemark: `Opening Balance (FY ${fy} Rollover)`,
-                        isOpeningBalance: true,
-                        status: 'VERIFIED',
-                        reviewedBy: user.name,
-                        reviewedAt: nowTs
-                      });
-                    }
+                  draft.posts.unshift({
+                    id: 'post_open_' + Date.now(),
+                    authorId: 'AI_BOT',
+                    category: 'UPDATE',
+                    title: `🔓 Monthly Payments Open! (${targetMonthLabel})`,
+                    body: `Namaste members! Monthly saving (${formatRs(draft.rules.monthlyDepositAmount)}) and loan installment payments for ${targetMonthLabel} are now open. Please upload your payment receipt in the Pay/Loan tab.`,
+                    reactions: { '👍': [], '🙏': [] },
+                    pollOptions: [],
+                    comments: [],
+                    timestampNpt: nowTs,
+                    createdAt: Date.now()
                   });
                 },
-                `Fiscal Year ${fy} closed & rolled over to FY ${fy + 1}!`
+                `Payments opened for ${targetMonthLabel}!`
               );
               if (ok) {
                 closeModal();
@@ -7645,118 +7903,372 @@
         };
       }
 
-      const openArchiveTabBtn = document.getElementById('openArchiveTabBtn');
-      if (openArchiveTabBtn) {
-        openArchiveTabBtn.onclick = () => {
-          state.activeTab = 'archive';
-          render();
-        };
-      }
+      const closeMonthlyCycleBtn = document.getElementById('closeMonthlyCycleBtn');
+      if (closeMonthlyCycleBtn) {
+        closeMonthlyCycleBtn.onclick = () => {
+          const sched = getActiveMeetingSchedule();
+          const mYear = Number(sched.year) || Number(state.currentBsYear);
+          const mIdx =
+            sched.monthIndex !== null && sched.monthIndex !== undefined
+              ? Number(sched.monthIndex)
+              : Number(state.currentBsMonthIndex);
+          const monthLabel = formatBsYm(mYear, mIdx);
+          const nextM = (mIdx + 1) % 12;
+          const nextY = mIdx === 11 ? mYear + 1 : mYear;
+          const nextMonthLabel = formatBsYm(nextY, nextM);
 
-      const incForm = document.getElementById('sharedIncomeForm');
-      if (incForm) {
-        incForm.onsubmit = async (e) => {
-          e.preventDefault();
-          const btn = incForm.querySelector('button[type="submit"]');
-          const title = document.getElementById('incTitle').value.trim();
-          const amt = Number(document.getElementById('incAmt').value) || 0;
-          if (amt <= 0) return;
-          const nowTs = getKathmanduTimestamp();
-          await runWithButtonSaving(
-            btn,
-            (draft) => {
-              draft.incomes.push({ id: 'inc_' + Date.now(), title, amount: amt, addedBy: user.name, timestampNpt: nowTs });
-              draft.activityLog.unshift({ id: 'act_inc_' + Date.now(), category: 'INCOME', title: `Shared Income: ${title}`, amount: amt, actor: user.name, timestampNpt: nowTs, createdAt: Date.now() });
-            },
-            'Shared income recorded!'
-          );
-          render();
-        };
-      }
+          const pendingRecsCount = (state.receipts || []).filter((r) => r.status === 'PENDING').length;
+          const summary = computeFinancialSummary();
+          const activeMembersList = (state.members || []).filter((m) => m.active);
 
-      const expForm = document.getElementById('sharedExpenseForm');
-      if (expForm) {
-        expForm.onsubmit = async (e) => {
-          e.preventDefault();
-          const btn = expForm.querySelector('button[type="submit"]');
-          const title = document.getElementById('expTitle').value.trim();
-          const amt = Number(document.getElementById('expAmt').value) || 0;
-          if (amt <= 0) return;
-          const nowTs = getKathmanduTimestamp();
-          await runWithButtonSaving(
-            btn,
-            (draft) => {
-              draft.expenses.push({ id: 'exp_' + Date.now(), title, amount: amt, addedBy: user.name, timestampNpt: nowTs });
-              draft.activityLog.unshift({ id: 'act_exp_' + Date.now(), category: 'EXPENSE', title: `Shared Expense: ${title}`, amount: amt, actor: user.name, timestampNpt: nowTs, createdAt: Date.now() });
-            },
-            'Shared expense recorded!'
-          );
-          render();
-        };
-      }
+          openModal(`
+            <div class="space-y-3 text-xs">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 class="text-base font-extrabold text-indigo-950">🗓️ Confirm Close Month</h3>
+                <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
+              </div>
+              <div class="p-3 rounded-2xl bg-indigo-50/80 border border-indigo-200 space-y-1">
+                <p class="font-extrabold text-indigo-950">Closing Period: ${escapeHtml(monthLabel)}</p>
+                <p class="text-[11px] text-slate-700">Total Group Fund: <b>${formatRs(summary.totalGroupFund)}</b> · Active Members: <b>${toLocalizedDigits(activeMembersList.length)}</b></p>
+                <p class="text-[11px] text-slate-700">Next Cycle Schedule: <b>${escapeHtml(nextMonthLabel)}</b></p>
+              </div>
+              ${
+                pendingRecsCount > 0
+                  ? `<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 font-bold text-[11px]">
+                      ⚠️ Warning: There ${pendingRecsCount === 1 ? 'is' : 'are'} still <b>${toLocalizedDigits(pendingRecsCount)} pending receipt(s)</b> awaiting verification.
+                    </div>`
+                  : ''
+              }
+              <p class="text-[11px] text-slate-600 leading-relaxed">
+                Closing this month archives the member-by-member collection breakdown into <b>Archive</b> and advances the active meeting schedule to <b>${escapeHtml(nextMonthLabel)}</b>.
+              </p>
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <button type="button" onclick="closeModal()" class="py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-extrabold">Cancel</button>
+                <button id="confirmCloseMonthBtn" type="button" class="py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold">🗓️ Confirm Close Month</button>
+              </div>
+            </div>
+          `);
 
-      const fbSetupBtn = document.getElementById('openFirebaseSetupBtn');
-      if (fbSetupBtn) fbSetupBtn.onclick = () => openFirebaseSetupModal();
+          const confirmMonthBtn = document.getElementById('confirmCloseMonthBtn');
+          if (confirmMonthBtn) {
+            confirmMonthBtn.onclick = async () => {
+              const nowTs = getKathmanduTimestamp();
+              const monthReceipts = (state.receipts || []).filter(
+                (r) =>
+                  Number(r.bsYear) === mYear &&
+                  Number(r.bsMonthIndex) === mIdx &&
+                  !r.isOpeningBalance &&
+                  !r.archivedInFiscalYear &&
+                  r.status === 'VERIFIED'
+              );
 
-      const downloadLiveHtmlBtn = document.getElementById('downloadLiveHtmlBtn');
-      if (downloadLiveHtmlBtn) {
-        downloadLiveHtmlBtn.onclick = () => {
-          try {
-            const cfg = {
-              apiKey: String(state.firebaseConfig?.apiKey || ''),
-              authDomain: String(state.firebaseConfig?.authDomain || ''),
-              projectId: String(state.firebaseConfig?.projectId || ''),
-              storageBucket: String(state.firebaseConfig?.storageBucket || ''),
-              messagingSenderId: String(state.firebaseConfig?.messagingSenderId || ''),
-              appId: String(state.firebaseConfig?.appId || ''),
-              roomId: String(state.firebaseConfig?.roomId || 'nabhs_main_group')
+              const memberDetails = activeMembersList.map((m) => {
+                const mRecs = monthReceipts.filter((r) => r.memberId === m.id);
+                const saving = mRecs.reduce((s, r) => s + (Number(r.savingAmount) || 0), 0);
+                const normPrin = mRecs.reduce((s, r) => s + (Number(r.generalPrincipal) || 0), 0);
+                const normInt = mRecs.reduce((s, r) => s + (Number(r.generalInterest) || 0), 0);
+                const emgPrin = mRecs.reduce((s, r) => s + (Number(r.emergencyPrincipal) || 0), 0);
+                const emgInt = mRecs.reduce((s, r) => s + (Number(r.emergencyInterest) || 0), 0);
+                const fine = mRecs.reduce((s, r) => s + (Number(r.fineAmount) || 0), 0);
+                const loanPrin = normPrin + emgPrin;
+                const loanInt = normInt + emgInt;
+                const total = saving + loanPrin + loanInt + fine;
+                return {
+                  memberId: m.id,
+                  name: m.name,
+                  saving,
+                  normPrin,
+                  normInt,
+                  emgPrin,
+                  emgInt,
+                  loanPrin,
+                  loanInt,
+                  fine,
+                  total
+                };
+              });
+
+              const monthSavingTotal = memberDetails.reduce((s, d) => s + d.saving, 0);
+              const nextMeetingDay = getFirstFridayOfBsMonth(nextY, nextM);
+
+              const ok = await runWithButtonSaving(
+                confirmMonthBtn,
+                (draft) => {
+                  const closedYmEn = `${mYear}/${String(mIdx + 1).padStart(2, '0')}`;
+                  const nextYmEn = `${nextY}/${String(nextM + 1).padStart(2, '0')}`;
+                  const nextYmdEn = `${nextYmEn}/${String(nextMeetingDay).padStart(2, '0')}`;
+                  draft.cycleClosures.unshift({
+                    id: `close_m_${mYear}_${mIdx}_${Date.now()}`,
+                    type: 'MONTHLY',
+                    bsYear: mYear,
+                    bsMonthIndex: mIdx,
+                    label: closedYmEn,
+                    totalFund: summary.totalGroupFund,
+                    totalSaving: monthSavingTotal,
+                    memberDetails,
+                    closedBy: user.name,
+                    timestampNpt: nowTs
+                  });
+
+                  draft.rules.meetingYear = nextY;
+                  draft.rules.meetingMonthIndex = nextM;
+                  draft.rules.meetingDayBs = nextMeetingDay;
+
+                  draft.posts.unshift({
+                    id: 'post_close_m_' + Date.now(),
+                    authorId: 'AI_BOT',
+                    category: 'UPDATE',
+                    title: `🗓️ Monthly Cycle Closed: ${closedYmEn}`,
+                    body: `Monthly cycle for ${closedYmEn} has been closed by ${user.name}.\n• Monthly Saving Collected: ${formatRs(monthSavingTotal)}\n• Total Group Fund: ${formatRs(summary.totalGroupFund)}\n• Next Meeting: ${nextYmdEn}`,
+                    reactions: { '👍': [], '🙏': [] },
+                    pollOptions: [],
+                    comments: [],
+                    timestampNpt: nowTs,
+                    createdAt: Date.now()
+                  });
+
+                  draft.activityLog.unshift({
+                    id: 'act_close_m_' + Date.now(),
+                    category: 'CYCLE_CLOSED',
+                    title: `Closed Monthly Cycle: ${closedYmEn} (Next: ${nextYmEn})`,
+                    amount: monthSavingTotal,
+                    actor: user.name,
+                    timestampNpt: nowTs,
+                    createdAt: Date.now()
+                  });
+                },
+                `${formatBsYm(mYear, mIdx)} closed & archived!`
+              );
+
+              if (ok) {
+                closeModal();
+                render();
+              }
             };
-
-            const cloneDoc = document.documentElement.cloneNode(true);
-            const cloneTopbar = cloneDoc.querySelector('#topbarContainer');
-            const cloneMain = cloneDoc.querySelector('#mainContent');
-            const cloneNav = cloneDoc.querySelector('#bottomNavContainer');
-            const cloneToast = cloneDoc.querySelector('#toastContainer');
-            const cloneModal = cloneDoc.querySelector('#modalBackdrop');
-            if (cloneTopbar) cloneTopbar.innerHTML = '';
-            if (cloneMain) cloneMain.innerHTML = '';
-            if (cloneNav) cloneNav.innerHTML = '';
-            if (cloneToast) cloneToast.innerHTML = '';
-            if (cloneModal) {
-              cloneModal.classList.add('hidden');
-              cloneModal.classList.remove('flex');
-            }
-
-            let htmlSource = '<!DOCTYPE html>\n' + cloneDoc.outerHTML;
-            const serializedCfg = `const RUNTIME_FIREBASE_CONFIG = ${JSON.stringify(cfg, null, 6)};`;
-            htmlSource = htmlSource.replace(
-              /const RUNTIME_FIREBASE_CONFIG\s*=\s*\{[\s\S]*?\};/,
-              () => serializedCfg
-            );
-
-            const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            const slug = (state.groupName || 'nabhs_live').toLowerCase().replace(/[^a-z0-9]+/g, '_');
-            a.href = url;
-            a.download = `${slug}_index.html`;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1500);
-            showToast('Live HTML file downloaded!', 'success');
-          } catch (err) {
-            showToast(`Could not export HTML: ${err && err.message ? err.message : 'Error'}`, 'error');
           }
         };
       }
 
-      const exportJsonBtn = document.getElementById('exportJsonBackupBtn');
-      if (exportJsonBtn) {
-        exportJsonBtn.onclick = () => {
+      const closeFiscalYearBtn = document.getElementById('closeFiscalYearBtn');
+      if (closeFiscalYearBtn) {
+        closeFiscalYearBtn.onclick = () => {
+          const summary = computeFinancialSummary();
+          const activeFy = getActiveFiscalYear();
+          const nextFy = activeFy + 1;
+          const activeMembersList = state.members.filter((m) => m.active);
+
+          openModal(`
+            <div class="space-y-3 text-xs">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 class="text-base font-extrabold text-amber-900">📕 Confirm Close Fiscal Year ${toLocalizedDigits(activeFy)}</h3>
+                <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
+              </div>
+              <div class="p-3 rounded-2xl bg-amber-50/80 border border-amber-200 space-y-1">
+                <p class="font-extrabold text-amber-950">Closing Fiscal Year: ${toLocalizedDigits(activeFy)} B.S.</p>
+                <p class="text-[11px] text-slate-700">Total Group Fund: <b>${formatRs(summary.totalGroupFund)}</b> · Net Profit Pool: <b class="text-emerald-700">+${formatRs(summary.incomePool.netProfitPool)}</b></p>
+                <p class="text-[11px] text-slate-700">Next Active Fiscal Year: <b>${toLocalizedDigits(nextFy)} B.S.</b></p>
+              </div>
+              <p class="text-[11px] text-slate-600 leading-relaxed">
+                Closing the Fiscal Year archives the annual member equity snapshot and advances the active Fiscal Year to <b>${toLocalizedDigits(nextFy)} B.S.</b> while carrying forward active balances and loans.
+              </p>
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <button type="button" onclick="closeModal()" class="py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-extrabold">Cancel</button>
+                <button id="confirmCloseFyBtn" type="button" class="py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold">📕 Confirm Close FY</button>
+              </div>
+            </div>
+          `);
+
+          const confirmFyBtn = document.getElementById('confirmCloseFyBtn');
+          if (confirmFyBtn) {
+            confirmFyBtn.onclick = async () => {
+              const nowTs = getKathmanduTimestamp();
+              const memberDetails = activeMembersList.map((m) => {
+                const eq = computeMemberEqualEquity(m.id);
+                const mLoans = getMemberActiveLoans(m.id);
+                const remLoan = [...mLoans.general, ...mLoans.emergency].reduce(
+                  (s, l) => s + (Number(l.remainingPrincipal) || 0),
+                  0
+                );
+                return {
+                  memberId: m.id,
+                  name: m.name,
+                  saving: eq.equalBaseSaving,
+                  profitShare: eq.equalProfitShare,
+                  netEquity: eq.totalEquity,
+                  remainingLoan: remLoan,
+                  total: eq.totalEquity
+                };
+              });
+
+              const ok = await runWithButtonSaving(
+                confirmFyBtn,
+                (draft) => {
+                  draft.cycleClosures.unshift({
+                    id: 'close_fy_' + Date.now(),
+                    type: 'FISCAL_YEAR',
+                    bsYear: activeFy,
+                    label: `Fiscal Year ${activeFy} B.S.`,
+                    totalFund: summary.totalGroupFund,
+                    totalSaving: summary.totalVerifiedSaving,
+                    memberDetails,
+                    closedBy: user.name,
+                    timestampNpt: nowTs
+                  });
+                  draft.rules.activeFiscalYear = nextFy;
+                  draft.activityLog.unshift({
+                    id: 'act_fy_' + Date.now(),
+                    category: 'CYCLE_CLOSED',
+                    title: `Closed Fiscal Year ${activeFy} B.S. (Advanced to FY ${nextFy} B.S.)`,
+                    amount: summary.totalGroupFund,
+                    actor: user.name,
+                    timestampNpt: nowTs,
+                    createdAt: Date.now()
+                  });
+                },
+                `Fiscal Year ${activeFy} closed & archived!`
+              );
+              if (ok) {
+                closeModal();
+                render();
+              }
+            };
+          }
+        };
+      }
+
+      const rollbackLastCycleBtn = document.getElementById('rollbackLastCycleBtn');
+      if (rollbackLastCycleBtn) {
+        rollbackLastCycleBtn.onclick = () => {
+          const closures = state.cycleClosures || [];
+          if (closures.length === 0) {
+            showToast('No closed cycle available to rollback.', 'error');
+            return;
+          }
+          const latest = closures[0];
+          openModal(`
+            <div class="space-y-3 text-xs">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 class="text-base font-extrabold text-rose-900">⏪ Confirm Cycle Rollback</h3>
+                <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
+              </div>
+              <div class="p-3 rounded-2xl bg-rose-50 border border-rose-200 space-y-1">
+                <p class="font-extrabold text-rose-950">Reopen Cycle: ${escapeHtml(formatLocalizedText(latest.label))}</p>
+                <p class="text-[11px] text-rose-800">Archived on ${formatBsTimestamp(latest.timestampNpt)} by ${escapeHtml(latest.closedBy || 'Admin')}</p>
+              </div>
+              <p class="text-[11px] text-slate-600 leading-relaxed">
+                Rolling back removes this closure snapshot from Archive and restores the active cycle schedule back to <b>${escapeHtml(formatLocalizedText(latest.label))}</b>.
+              </p>
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <button type="button" onclick="closeModal()" class="py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-extrabold">Cancel</button>
+                <button id="confirmRollbackCycleBtn" type="button" class="py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold">⏪ Confirm Rollback</button>
+              </div>
+            </div>
+          `);
+
+          const confirmRbBtn = document.getElementById('confirmRollbackCycleBtn');
+          if (confirmRbBtn) {
+            confirmRbBtn.onclick = async () => {
+              const nowTs = getKathmanduTimestamp();
+              const ok = await runWithButtonSaving(
+                confirmRbBtn,
+                (draft) => {
+                  draft.cycleClosures = draft.cycleClosures.filter((c) => c.id !== latest.id);
+                  if (latest.type === 'MONTHLY') {
+                    const yr = Number(latest.bsYear) || draft.currentBsYear;
+                    const mo = Number.isInteger(Number(latest.bsMonthIndex)) ? Number(latest.bsMonthIndex) : draft.currentBsMonthIndex;
+                    draft.rules.meetingYear = yr;
+                    draft.rules.meetingMonthIndex = mo;
+                    draft.rules.meetingDayBs = getFirstFridayOfBsMonth(yr, mo);
+                  } else if (latest.type === 'FISCAL_YEAR' && Number(latest.bsYear) > 2000) {
+                    draft.rules.activeFiscalYear = Number(latest.bsYear);
+                  }
+                  draft.activityLog.unshift({
+                    id: 'act_rb_' + Date.now(),
+                    category: 'CYCLE_ROLLBACK',
+                    title: `Rolled back cycle closure: ${latest.label}`,
+                    amount: Number(latest.totalFund) || 0,
+                    actor: user.name,
+                    timestampNpt: nowTs,
+                    createdAt: Date.now()
+                  });
+                },
+                `Rolled back ${latest.label}!`
+              );
+              if (ok) {
+                closeModal();
+                render();
+              }
+            };
+          }
+        };
+      }
+
+      const editPastCycleTxBtn = document.getElementById('editPastCycleTxBtn');
+      if (editPastCycleTxBtn) {
+        editPastCycleTxBtn.onclick = () => {
+          const monthlyClosures = (state.cycleClosures || []).filter((c) => c.type === 'MONTHLY');
+          if (monthlyClosures.length === 0) {
+            showToast('No closed monthly cycles found to edit.', 'error');
+            return;
+          }
+          const activeMembersList = (state.members || []).filter((m) => m.active);
+          openModal(`
+            <div class="space-y-3 text-xs">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 class="text-base font-extrabold text-slate-900">✏️ Edit Past Closed Month Entry</h3>
+                <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
+              </div>
+              <p class="text-[11px] text-slate-600">Select a closed month and member to view or edit their recorded transaction amounts.</p>
+              <div class="space-y-2.5">
+                <div>
+                  <label class="font-bold text-slate-600">Closed Month Cycle</label>
+                  <select id="selectPastClosureId" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200 font-bold">
+                    ${monthlyClosures
+                      .map((c) => `<option value="${c.id}">${escapeHtml(formatLocalizedText(c.label))} (Fund: ${formatRs(c.totalFund)})</option>`)
+                      .join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600">Member</label>
+                  <select id="selectPastMemberId" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200 font-bold">
+                    ${activeMembersList
+                      .map((m) => `<option value="${m.id}">${escapeHtml(m.name)} (@${escapeHtml(m.username || '')})</option>`)
+                      .join('')}
+                  </select>
+                </div>
+                <button id="proceedEditPastTxBtn" type="button" class="w-full py-3 rounded-2xl btn-primary-grad text-white font-extrabold">Open Transaction Editor →</button>
+              </div>
+            </div>
+          `);
+
+          const proceedBtn = document.getElementById('proceedEditPastTxBtn');
+          if (proceedBtn) {
+            proceedBtn.onclick = () => {
+              const cid = document.getElementById('selectPastClosureId')?.value;
+              const mid = document.getElementById('selectPastMemberId')?.value;
+              if (cid && mid) openEditClosedMonthTxModal(cid, mid);
+            };
+          }
+        };
+      }
+
+      // Section 7: Cloud Sync & Backup click handlers
+      const openFirebaseSetupBtn = document.getElementById('openFirebaseSetupBtn');
+      if (openFirebaseSetupBtn) {
+        openFirebaseSetupBtn.onclick = () => openFirebaseSetupModal();
+      }
+
+      const exportJsonBackupBtn = document.getElementById('exportJsonBackupBtn');
+      if (exportJsonBackupBtn) {
+        exportJsonBackupBtn.onclick = () => {
           const payload = {
+            exportedAt: getKathmanduTimestamp(),
             groupName: state.groupName,
             groupSubtitle: state.groupSubtitle,
+            groupLogo: state.groupLogo,
+            paymentQrImage: state.paymentQrImage,
+            paymentQrNote: state.paymentQrNote,
+            rolePermissions: getRolePermissions(),
             rules: state.rules,
             members: state.members,
             receipts: state.receipts,
@@ -7764,134 +8276,129 @@
             incomes: state.incomes,
             expenses: state.expenses,
             posts: state.posts,
+            notifications: state.notifications,
             cycleClosures: state.cycleClosures,
             activityLog: state.activityLog
           };
           const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
           const a = document.createElement('a');
           a.href = URL.createObjectURL(blob);
-          a.download = `nabhs_backup_${getActiveFiscalYear()}.json`;
+          a.download = `nabhs_backup_${getActiveFiscalYear()}_${Date.now()}.json`;
           a.click();
+          showToast('JSON backup downloaded!', 'success');
         };
       }
 
-      const importJsonInp = document.getElementById('importJsonBackupFile');
-      if (importJsonInp) {
-        importJsonInp.onchange = (e) => {
+      const downloadLiveHtmlBtn = document.getElementById('downloadLiveHtmlBtn');
+      if (downloadLiveHtmlBtn) {
+        downloadLiveHtmlBtn.onclick = () => {
+          const rawHtml = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+          const cfgJson = JSON.stringify(state.firebaseConfig || {}, null, 6);
+          const updatedHtml = rawHtml.replace(
+            /const RUNTIME_FIREBASE_CONFIG = \{[\s\S]*?\};/,
+            `const RUNTIME_FIREBASE_CONFIG = ${cfgJson};`
+          );
+          const blob = new Blob([updatedHtml], { type: 'text/html;charset=utf-8' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = `${(state.groupName || 'NABHS').replace(/[^a-z0-9]/gi, '_')}_Live.html`;
+          a.click();
+          showToast('Live HTML with embedded Firebase config downloaded!', 'success');
+        };
+      }
+
+      const importJsonBackupFile = document.getElementById('importJsonBackupFile');
+      if (importJsonBackupFile) {
+        importJsonBackupFile.onchange = (e) => {
           const file = e.target.files && e.target.files[0];
           if (!file) return;
           const reader = new FileReader();
-          reader.onload = async (ev) => {
+          reader.onload = (ev) => {
             try {
               const parsed = JSON.parse(ev.target.result);
-              await commitCloudMutation((draft) => {
-                if (parsed.groupName) draft.groupName = parsed.groupName;
-                if (parsed.groupSubtitle !== undefined) draft.groupSubtitle = parsed.groupSubtitle;
-                if (parsed.rules) draft.rules = { ...draft.rules, ...parsed.rules };
-                if (Array.isArray(parsed.members)) draft.members = parsed.members;
-                if (Array.isArray(parsed.receipts)) draft.receipts = parsed.receipts;
-                if (Array.isArray(parsed.loans)) draft.loans = parsed.loans;
-                if (Array.isArray(parsed.incomes)) draft.incomes = parsed.incomes;
-                if (Array.isArray(parsed.expenses)) draft.expenses = parsed.expenses;
-                if (Array.isArray(parsed.posts)) draft.posts = parsed.posts;
-                if (Array.isArray(parsed.cycleClosures)) draft.cycleClosures = parsed.cycleClosures;
-                if (Array.isArray(parsed.activityLog)) draft.activityLog = parsed.activityLog;
-              }, 'JSON backup restored to Firestore!');
-              render();
+              if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.members)) {
+                showToast('Invalid NABHS JSON backup file.', 'error');
+                return;
+              }
+              openModal(`
+                <div class="space-y-3 text-xs">
+                  <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <h3 class="text-base font-extrabold text-amber-900">📤 Restore JSON Backup?</h3>
+                    <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
+                  </div>
+                  <p class="text-slate-600 leading-relaxed">
+                    This will overwrite current room data with <b>${toLocalizedDigits(parsed.members.length)} members</b> and <b>${toLocalizedDigits((parsed.receipts || []).length)} receipts</b> from <b>${escapeHtml(parsed.groupName || 'Backup')}</b>.
+                  </p>
+                  <div class="grid grid-cols-2 gap-2">
+                    <button type="button" onclick="closeModal()" class="py-2.5 rounded-2xl bg-slate-100 font-bold">Cancel</button>
+                    <button id="confirmRestoreJsonBtn" type="button" class="py-2.5 rounded-2xl btn-primary-grad text-white font-extrabold">Confirm Restore</button>
+                  </div>
+                </div>
+              `);
+              const confirmRestoreBtn = document.getElementById('confirmRestoreJsonBtn');
+              if (confirmRestoreBtn) {
+                confirmRestoreBtn.onclick = async () => {
+                  const ok = await runWithButtonSaving(
+                    confirmRestoreBtn,
+                    (draft) => {
+                      if (parsed.groupName) draft.groupName = parsed.groupName;
+                      if (parsed.groupSubtitle !== undefined) draft.groupSubtitle = parsed.groupSubtitle;
+                      if (parsed.groupLogo !== undefined) draft.groupLogo = parsed.groupLogo;
+                      if (parsed.paymentQrImage !== undefined) draft.paymentQrImage = parsed.paymentQrImage;
+                      if (parsed.paymentQrNote !== undefined) draft.paymentQrNote = parsed.paymentQrNote;
+                      if (parsed.rolePermissions) draft.rolePermissions = parsed.rolePermissions;
+                      if (parsed.rules) draft.rules = { ...draft.rules, ...parsed.rules };
+                      if (Array.isArray(parsed.members)) draft.members = parsed.members;
+                      if (Array.isArray(parsed.receipts)) draft.receipts = parsed.receipts;
+                      if (Array.isArray(parsed.loans)) draft.loans = parsed.loans;
+                      if (Array.isArray(parsed.incomes)) draft.incomes = parsed.incomes;
+                      if (Array.isArray(parsed.expenses)) draft.expenses = parsed.expenses;
+                      if (Array.isArray(parsed.posts)) draft.posts = parsed.posts;
+                      if (Array.isArray(parsed.notifications)) draft.notifications = parsed.notifications;
+                      if (Array.isArray(parsed.cycleClosures)) draft.cycleClosures = parsed.cycleClosures;
+                      if (Array.isArray(parsed.activityLog)) draft.activityLog = parsed.activityLog;
+                    },
+                    'JSON backup restored to Firestore!'
+                  );
+                  if (ok) {
+                    closeModal();
+                    syncPwaManifestAndIcons();
+                    render();
+                  }
+                };
+              }
             } catch (err) {
-              showToast('Invalid JSON backup file.', 'error');
+              showToast('Could not parse JSON backup file.', 'error');
+            } finally {
+              importJsonBackupFile.value = '';
             }
           };
           reader.readAsText(file);
         };
       }
 
-      const toggleLoginLogPanelBtn = document.getElementById('toggleLoginLogPanelBtn');
-      if (toggleLoginLogPanelBtn) {
-        toggleLoginLogPanelBtn.onclick = () => {
-          state.settingsLoginLogExpanded = !state.settingsLoginLogExpanded;
-          render();
-        };
-      }
-
-      const clearLoginLogsBtn = document.getElementById('clearLoginLogsBtn');
-      if (clearLoginLogsBtn) {
-        clearLoginLogsBtn.onclick = async () => {
-          if (!confirm('Clear all recorded member login tracking logs?')) return;
-          setButtonSavingState(clearLoginLogsBtn, true, 'Clearing...');
-          try {
-            const groupRef = getGroupDocRef();
-            const logsToDelete = [...(state.loginLogs || [])];
-            for (let i = 0; i < logsToDelete.length; i += 400) {
-              const batch = firestoreDb.batch();
-              logsToDelete.slice(i, i + 400).forEach((lg) => {
-                if (lg && lg.id) batch.delete(groupRef.collection('loginLogs').doc(lg.id));
-              });
-              await batch.commit();
-            }
-            state.loginLogs = [];
-            state.loginLogPage = 1;
-            showToast('Login logs cleared!', 'success');
-            render();
-          } catch (err) {
-            showToast(`Could not clear logs: ${err && err.message ? err.message : 'Error'}`, 'error');
-          } finally {
-            setButtonSavingState(clearLoginLogsBtn, false);
-          }
-        };
-      }
-
-      document.querySelectorAll('[data-login-log-page]').forEach((btn) => {
-        btn.onclick = () => {
-          state.loginLogPage = Number(btn.getAttribute('data-login-log-page')) || 1;
-          render();
-        };
-      });
-
-      const exportLogsBtn = document.getElementById('exportLoginLogsCsvBtn');
-      if (exportLogsBtn) {
-        exportLogsBtn.onclick = () => {
-          const rows = [['Member', 'Email', 'Method', 'Status', 'Attempts', 'Failure_Reason', 'Device', 'Browser', 'OS', 'IP_Address', 'Location', 'Timestamp_BS']];
-          (state.loginLogs || []).forEach((l) => {
-            rows.push([
-              `"${l.memberName || ''}"`,
-              `"${l.email || ''}"`,
-              `"${l.method || ''}"`,
-              `"${l.status || 'SUCCESS'}"`,
-              l.attempts || 1,
-              `"${String(l.errorMessage || '').replace(/"/g, '""')}"`,
-              `"${l.deviceModel || ''}"`,
-              `"${l.browser || ''}"`,
-              `"${l.os || ''}"`,
-              `"${l.ip || ''}"`,
-              `"${l.location || ''}"`,
-              `"${l.timestampNpt || ''}"`
-            ]);
-          });
-          const blob = new Blob([rows.map((r) => r.join(',')).join('\n')], { type: 'text/csv' });
-          const a = document.createElement('a');
-          a.href = URL.createObjectURL(blob);
-          a.download = 'nabhs_login_logs.csv';
-          a.click();
-        };
-      }
-
-      const resetBalBtn = document.getElementById('resetAllTransactionsBtn');
-      if (resetBalBtn) {
-        resetBalBtn.onclick = () => {
+      const resetAllTransactionsBtn = document.getElementById('resetAllTransactionsBtn');
+      if (resetAllTransactionsBtn) {
+        resetAllTransactionsBtn.onclick = () => {
           openModal(`
             <div class="space-y-3 text-xs">
               <div class="flex items-center justify-between border-b border-slate-100 pb-2">
-                <h3 class="text-base font-extrabold text-amber-900">🧹 Reset All Financial Balances?</h3>
+                <h3 class="text-base font-extrabold text-amber-900">🧹 Reset All Balances?</h3>
                 <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
               </div>
-              <p class="text-slate-600">This clears all receipts, loans, incomes, expenses, and archives while keeping member accounts intact.</p>
-              <button id="confirmResetBalBtn" type="button" class="w-full py-3 rounded-2xl bg-amber-600 text-white font-extrabold">Confirm Reset Balances</button>
+              <p class="text-slate-600 leading-relaxed">
+                This will clear all receipts, loans, shared incomes, shared expenses, and closed cycle archives, resetting every member's balance to <b>Rs. 0</b> while keeping all member accounts and settings intact.
+              </p>
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <button type="button" onclick="closeModal()" class="py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-extrabold">Cancel</button>
+                <button id="confirmResetBalancesBtn" type="button" class="py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold">Confirm Reset</button>
+              </div>
             </div>
           `);
-          const cbtn = document.getElementById('confirmResetBalBtn');
+          const cbtn = document.getElementById('confirmResetBalancesBtn');
           if (cbtn) {
             cbtn.onclick = async () => {
+              const nowTs = getKathmanduTimestamp();
               const ok = await runWithButtonSaving(
                 cbtn,
                 (draft) => {
@@ -7900,17 +8407,17 @@
                   draft.incomes = [];
                   draft.expenses = [];
                   draft.cycleClosures = [];
-                  draft.activityLog = [{
-                    id: 'act_rst_' + Date.now(),
+                  draft.activityLog.unshift({
+                    id: 'act_reset_' + Date.now(),
                     category: 'RESET',
-                    title: 'All financial balances reset to Rs. 0',
+                    title: 'Reset all financial balances to Rs. 0 (member accounts preserved)',
                     amount: 0,
                     actor: user.name,
-                    timestampNpt: getKathmanduTimestamp(),
+                    timestampNpt: nowTs,
                     createdAt: Date.now()
-                  }];
+                  });
                 },
-                'All financial balances reset!'
+                'All balances reset to Rs. 0!'
               );
               if (ok) {
                 closeModal();
@@ -7956,6 +8463,104 @@
               if (ok) {
                 closeModal();
                 await signOutMemberSession();
+              }
+            };
+          }
+        };
+      }
+
+      // Section 8: Login Traces expand/collapse, pagination, CSV export & clear logs
+      const toggleLoginLogPanelBtn = document.getElementById('toggleLoginLogPanelBtn');
+      if (toggleLoginLogPanelBtn) {
+        toggleLoginLogPanelBtn.onclick = async () => {
+          state.settingsLoginLogExpanded = !state.settingsLoginLogExpanded;
+          if (state.settingsLoginLogExpanded && hasValidFirebaseConfig(state.firebaseConfig)) {
+            try {
+              const groupRef = getGroupDocRef();
+              const logsSnap = await groupRef.collection('loginLogs').get();
+              state.loginLogs = (logsSnap.docs || []).map((d) => ({ id: d.id, ...d.data() }));
+            } catch (e) {}
+          }
+          render();
+        };
+      }
+
+      document.querySelectorAll('[data-login-log-page]').forEach((btn) => {
+        btn.onclick = () => {
+          state.loginLogPage = Number(btn.getAttribute('data-login-log-page')) || 1;
+          render();
+        };
+      });
+
+      const exportLoginLogsCsvBtn = document.getElementById('exportLoginLogsCsvBtn');
+      if (exportLoginLogsCsvBtn) {
+        exportLoginLogsCsvBtn.onclick = () => {
+          const logs = (state.loginLogs || [])
+            .slice()
+            .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+          const rows = [
+            ['Member_Name', 'Email', 'Status', 'Method', 'Attempts', 'Timestamp_BS', 'Device_Model', 'Browser', 'OS', 'IP_Address', 'Location', 'Reason']
+          ];
+          logs.forEach((lg) => {
+            rows.push([
+              `"${String(lg.memberName || '').replace(/"/g, '""')}"`,
+              `"${String(lg.email || '').replace(/"/g, '""')}"`,
+              `"${String(lg.status || '').replace(/"/g, '""')}"`,
+              `"${String(lg.method || '').replace(/"/g, '""')}"`,
+              Number(lg.attempts) || 1,
+              `"${String(lg.timestampNpt || '').replace(/"/g, '""')}"`,
+              `"${String(lg.deviceModel || '').replace(/"/g, '""')}"`,
+              `"${String(lg.browser || '').replace(/"/g, '""')}"`,
+              `"${String(lg.os || '').replace(/"/g, '""')}"`,
+              `"${String(lg.ip || '').replace(/"/g, '""')}"`,
+              `"${String(lg.location || '').replace(/"/g, '""')}"`,
+              `"${String(lg.errorMessage || '').replace(/"/g, '""')}"`
+            ]);
+          });
+          const blob = new Blob([rows.map((r) => r.join(',')).join('\n')], { type: 'text/csv;charset=utf-8;' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = `nabhs_login_traces_${getActiveFiscalYear()}.csv`;
+          a.click();
+          showToast('Login Traces CSV downloaded!', 'success');
+        };
+      }
+
+      const clearLoginLogsBtn = document.getElementById('clearLoginLogsBtn');
+      if (clearLoginLogsBtn) {
+        clearLoginLogsBtn.onclick = () => {
+          openModal(`
+            <div class="space-y-3 text-xs">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 class="text-base font-extrabold text-rose-800">🧹 Clear Login Traces?</h3>
+                <button onclick="closeModal()" class="text-slate-400 text-xl font-bold">&times;</button>
+              </div>
+              <p class="text-slate-600">Delete all recorded login trace logs from Firestore?</p>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" onclick="closeModal()" class="py-2.5 rounded-2xl bg-slate-100 font-bold">Cancel</button>
+                <button id="confirmClearLoginLogsBtn" type="button" class="py-2.5 rounded-2xl bg-rose-600 text-white font-extrabold">Clear All Logs</button>
+              </div>
+            </div>
+          `);
+          const cbtn = document.getElementById('confirmClearLoginLogsBtn');
+          if (cbtn) {
+            cbtn.onclick = async () => {
+              setButtonSavingState(cbtn, true, 'Clearing...');
+              try {
+                const groupRef = getGroupDocRef();
+                const snap = await groupRef.collection('loginLogs').get();
+                const batch = firestoreDb.batch();
+                snap.docs.forEach((d) => batch.delete(d.ref));
+                await batch.commit();
+                state.loginLogs = [];
+                state.loginLogPage = 1;
+                closeModal();
+                showToast('All login traces cleared.', 'success');
+                render();
+              } catch (err) {
+                showToast('Could not clear login traces.', 'error');
+              } finally {
+                setButtonSavingState(cbtn, false);
               }
             };
           }
