@@ -205,8 +205,35 @@
       roomId: 'nabhs_main_group'
     };
 
+    const FIREBASE_CONFIG_STORAGE_KEY = 'nabhs_firebase_config_v1';
+
     function loadInitialFirebaseConfig() {
+      if (hasValidFirebaseConfig(RUNTIME_FIREBASE_CONFIG)) {
+        return { ...RUNTIME_FIREBASE_CONFIG };
+      }
+      try {
+        const saved = JSON.parse(localStorage.getItem(FIREBASE_CONFIG_STORAGE_KEY) || 'null');
+        if (saved && typeof saved === 'object' && hasValidFirebaseConfig(saved)) {
+          return {
+            apiKey: String(saved.apiKey || ''),
+            authDomain: String(saved.authDomain || ''),
+            projectId: String(saved.projectId || ''),
+            storageBucket: String(saved.storageBucket || ''),
+            messagingSenderId: String(saved.messagingSenderId || ''),
+            appId: String(saved.appId || ''),
+            roomId: String(saved.roomId || 'nabhs_main_group')
+          };
+        }
+      } catch (e) {}
       return { ...RUNTIME_FIREBASE_CONFIG };
+    }
+
+    function persistFirebaseConfigLocally(cfg) {
+      try {
+        if (hasValidFirebaseConfig(cfg)) {
+          localStorage.setItem(FIREBASE_CONFIG_STORAGE_KEY, JSON.stringify(cfg));
+        }
+      } catch (e) {}
     }
 
     const state = {
@@ -4746,6 +4773,7 @@
               messagingSenderId: document.getElementById('fbMessagingSenderId').value.trim(),
               appId: document.getElementById('fbAppId').value.trim()
             };
+            persistFirebaseConfigLocally(state.firebaseConfig);
             firestoreDb = null;
             initFirebaseAuthAndStream();
             await pullLatestFromCloud(true);
