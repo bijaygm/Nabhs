@@ -302,6 +302,17 @@
     let loginCaptchaChallenge = null;
     let loginLockoutTimer = null;
     let pendingLoginAttemptsBuffer = [];
+    let hasSeenRoomMembers = false;
+    let hasSeenPrimaryAdmin = false;
+
+    function hasExistingPrimaryAdmin() {
+      if (hasSeenPrimaryAdmin) return true;
+      if (Array.isArray(state.members) && state.members.some((m) => m && m.role === 'ADMIN')) {
+        hasSeenPrimaryAdmin = true;
+        return true;
+      }
+      return false;
+    }
 
     // Progressive Brute-Force Protection & Admin-Approved Reset Helpers
     const LOGIN_GUARD_STORAGE_KEY = 'nabhs_login_security_guard_v1';
@@ -1556,9 +1567,21 @@
             };
           }
           if (g.rules) state.rules = { ...state.rules, ...g.rules };
+          if (g.hasPrimaryAdmin || g.primaryAdminCreated) {
+            hasSeenPrimaryAdmin = true;
+          }
         }
 
-        state.members = membersSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const pulledMembers = membersSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        if (pulledMembers.length > 0 || !hasSeenRoomMembers) {
+          state.members = pulledMembers;
+        }
+        if (state.members.length > 0) {
+          hasSeenRoomMembers = true;
+          if (state.members.some((m) => m && m.role === 'ADMIN')) {
+            hasSeenPrimaryAdmin = true;
+          }
+        }
         state.receipts = receiptsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
         state.loans = loansSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
         state.incomes = incomesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -1656,7 +1679,22 @@
           const unsub = groupRef.collection(colName).onSnapshot(
             (snap) => {
               cloudSyncStatus = 'SYNCED';
-              state[colName] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+              const nextDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+              if (colName === 'members') {
+                // Guard against transient empty member snapshots after a Primary Admin has already been seen
+                if (nextDocs.length === 0 && (hasSeenRoomMembers || hasExistingPrimaryAdmin())) {
+                  return;
+                }
+                state.members = nextDocs;
+                if (nextDocs.length > 0) {
+                  hasSeenRoomMembers = true;
+                  if (nextDocs.some((m) => m && m.role === 'ADMIN')) {
+                    hasSeenPrimaryAdmin = true;
+                  }
+                }
+              } else {
+                state[colName] = nextDocs;
+              }
               scheduleRender();
             },
             () => {}
@@ -2453,7 +2491,15 @@
     // =========================================================================
     function renderLoginScreen() {
       const hasCfg = hasValidFirebaseConfig(state.firebaseConfig);
-      const isFirstSetup = hasCfg && state.members.length === 0 && (Boolean(googleSignedInEmail) || cloudSyncStatus === 'SYNCED');
+      const primaryAdminAlreadyExists = hasExistingPrimaryAdmin();
+      const hasCloudReadError = cloudSyncStatus === 'ERROR' || Boolean(lastCloudError);
+      const isFirstSetup =
+        hasCfg &&
+        !hasCloudReadError &&
+        !primaryAdminAlreadyExists &&
+        state.members.length === 0 &&
+        !hasSeenRoomMembers &&
+        (Boolean(googleSignedInEmail) || cloudSyncStatus === 'SYNCED');
       const guard = getLocalEmailGuard('');
       const remSec = Math.max(0, Math.ceil((guard.lockUntil - Date.now()) / 1000));
       const needsCaptcha = guard.attempts >= 5 && !guard.blocked;
@@ -2492,6 +2538,18 @@
                       <h2 class="text-base font-extrabold text-slate-900">Welcome to NABHS Cooperative</h2>
                       <p class="text-slate-600 leading-relaxed">Connect your Firebase Firestore database to sync live cooperative records.</p>
                       <button id="connectFirebaseFirstBtn" type="button" class="w-full py-3 rounded-2xl btn-primary-grad text-white font-extrabold shadow-md">🔌 Connect Firebase Firestore</button>
+                    </div>`
+                  : hasCloudReadError && !primaryAdminAlreadyExists && state.members.length === 0
+                  ? `<div class="text-center space-y-3">
+                      <h2 class="text-base font-extrabold text-rose-800">⚠️ Firestore Sync Error</h2>
+                      <p class="text-[11px] text-slate-600 leading-relaxed">
+                        Could not verify existing members for room <b>${escapeHtml((state.firebaseConfig && state.firebaseConfig.roomId) || 'nabhs_main_group')}</b>. Primary Admin Setup is blocked to protect your existing room.
+                      </p>
+                      ${lastCloudError ? `<p class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-mono text-[10px] break-words">${escapeHtml(lastCloudError)}</p>` : ''}
+                      <div class="grid grid-cols-2 gap-2">
+                        <button id="retryCloudSyncBtn" type="button" class="py-2.5 rounded-2xl btn-primary-grad text-white font-extrabold">🔄 Retry Sync</button>
+                        <button id="connectFirebaseFirstBtn" type="button" class="py-2.5 rounded-2xl bg-slate-100 text-slate-800 font-extrabold">🔌 Config</button>
+                      </div>
                     </div>`
                   : isFirstSetup
                   ? `<form id="firstAdminSetupForm" class="space-y-2.5">
@@ -5228,6 +5286,20 @@
       const connectFbFirstBtn = document.getElementById('connectFirebaseFirstBtn');
       if (connectFbFirstBtn) connectFbFirstBtn.onclick = () => openFirebaseSetupModal();
 
+      const retryCloudSyncBtn = document.getElementById('retryCloudSyncBtn');
+      if (retryCloudSyncBtn) {
+        retryCloudSyncBtn.onclick = async () => {
+          setButtonSavingState(retryCloudSyncBtn, true, 'Syncing...');
+          try {
+            attachFirestoreStreams();
+            await pullLatestFromCloud(false);
+            render();
+          } finally {
+            setButtonSavingState(retryCloudSyncBtn, false);
+          }
+        };
+      }
+
       const loginPinHomeBtn = document.getElementById('loginPinHomeBtn');
       if (loginPinHomeBtn) loginPinHomeBtn.onclick = () => openInstallHomeScreenModal();
 
@@ -5238,6 +5310,11 @@
       if (firstSetupForm) {
         firstSetupForm.onsubmit = async (e) => {
           e.preventDefault();
+          if (hasExistingPrimaryAdmin() || state.members.length > 0 || hasSeenRoomMembers) {
+            showToast('A Primary Admin already exists for this room. Please sign in.', 'error');
+            render();
+            return;
+          }
           const btn = firstSetupForm.querySelector('button[type="submit"]');
           const name = document.getElementById('setupAdminName').value.trim();
           const username = document.getElementById('setupAdminUser').value.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
@@ -5262,6 +5339,9 @@
             const newId = authUid || 'm_admin_' + Date.now();
             const firstFriday = getFirstFridayOfBsMonth(state.currentBsYear, state.currentBsMonthIndex);
             const ok = await commitCloudMutation((draft) => {
+              if (draft.members.some((m) => m && m.role === 'ADMIN')) {
+                throw new Error('Primary Admin already exists.');
+              }
               draft.rules.activeFiscalYear = draft.currentBsYear;
               draft.rules.meetingYear = draft.currentBsYear;
               draft.rules.meetingMonthIndex = draft.currentBsMonthIndex;
@@ -5279,6 +5359,8 @@
               });
             }, 'Primary Admin created!');
             if (ok) {
+              hasSeenRoomMembers = true;
+              hasSeenPrimaryAdmin = true;
               state.currentUserId = newId;
               state.activeTab = 'home';
               render();
