@@ -333,8 +333,10 @@
     let pendingLoginAttemptsBuffer = [];
     let hasSeenRoomMembers = false;
     let hasSeenPrimaryAdmin = false;
+    let verifiedRoomEmptyInCloud = false;
 
     function hasExistingPrimaryAdmin() {
+      if (verifiedRoomEmptyInCloud) return false;
       if (hasSeenPrimaryAdmin) return true;
       if (Array.isArray(state.members) && state.members.some((m) => m && m.role === 'ADMIN')) {
         hasSeenPrimaryAdmin = true;
@@ -884,32 +886,34 @@
     function compressImageFile(file, maxDim = 480) {
       return new Promise((resolve) => {
         const reader = new FileReader();
-        reader.onload = (ev) => {
-          const img = new Image();
-          img.onload = () => {
-            const canvas = document.createElement('canvas');
-            let w = img.width;
-            let h = img.height;
-            if (w > maxDim || h > maxDim) {
-              if (w > h) {
-                h = Math.round((h * maxDim) / w);
-                w = maxDim;
-              } else {
-                w = Math.round((w * maxDim) / h);
-                h = maxDim;
+        imgLoad: {
+          reader.onload = (ev) => {
+            const img = new Image();
+            img.onload = () => {
+              const canvas = document.createElement('canvas');
+              let w = img.width;
+              let h = img.height;
+              if (w > maxDim || h > maxDim) {
+                if (w > h) {
+                  h = Math.round((h * maxDim) / w);
+                  w = maxDim;
+                } else {
+                  w = Math.round((w * maxDim) / h);
+                  h = maxDim;
+                }
               }
-            }
-            canvas.width = w;
-            canvas.height = h;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, w, h);
-            resolve(canvas.toDataURL('image/jpeg', 0.78));
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, w, h);
+              resolve(canvas.toDataURL('image/jpeg', 0.78));
+            };
+            img.onerror = () => resolve('');
+            img.src = ev.target.result;
           };
-          img.onerror = () => resolve('');
-          img.src = ev.target.result;
-        };
-        reader.onerror = () => resolve('');
-        reader.readAsDataURL(file);
+          reader.onerror = () => resolve('');
+          reader.readAsDataURL(file);
+        }
       });
     }
 
@@ -1643,13 +1647,16 @@
           state.members = pulledMembers;
         }
         if (state.members.length > 0) {
+          verifiedRoomEmptyInCloud = false;
           hasSeenRoomMembers = true;
           if (state.members.some((m) => m && (m.role === 'ADMIN' || m.isLocked === false || m.failedAttempts !== undefined))) {
             hasSeenPrimaryAdmin = true;
           }
-        } else if (groupSnap.exists) {
-          // Room document already exists in Firestore; never treat it as a fresh uninitialized room
-          hasSeenPrimaryAdmin = true;
+        } else if (!groupSnap.exists && pulledMembers.length === 0) {
+          // Confirmed empty/deleted database in Firestore: unlock Primary Admin Setup
+          verifiedRoomEmptyInCloud = true;
+          hasSeenRoomMembers = false;
+          hasSeenPrimaryAdmin = false;
         }
 
         // Only fetch private cooperative collections once signed in with a real member account
@@ -1749,6 +1756,10 @@
               }
               if (g.rules) state.rules = { ...state.rules, ...g.rules };
               syncPwaManifestAndIcons();
+            } else if (state.members.length === 0) {
+              verifiedRoomEmptyInCloud = true;
+              hasSeenRoomMembers = false;
+              hasSeenPrimaryAdmin = false;
             }
             scheduleRender();
           },
@@ -1788,12 +1799,13 @@
               cloudSyncStatus = 'SYNCED';
               const nextDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
               if (colName === 'members') {
-                // Guard against transient empty member snapshots after a Primary Admin has already been seen
-                if (nextDocs.length === 0 && (hasSeenRoomMembers || hasExistingPrimaryAdmin())) {
+                // Guard against transient empty member snapshots unless Firestore confirmed room is deleted/empty
+                if (nextDocs.length === 0 && !verifiedRoomEmptyInCloud && (hasSeenRoomMembers || hasExistingPrimaryAdmin())) {
                   return;
                 }
                 state.members = nextDocs;
                 if (nextDocs.length > 0) {
+                  verifiedRoomEmptyInCloud = false;
                   hasSeenRoomMembers = true;
                   if (nextDocs.some((m) => m && m.role === 'ADMIN')) {
                     hasSeenPrimaryAdmin = true;
@@ -1924,9 +1936,11 @@
 
         const batch = firestoreDb.batch();
         const currentActor = getCurrentUser();
+        const isInitialRoomBootstrap = !currentActor && (state.members || []).length === 0 && (draft.members || []).length > 0;
         const actorCanWriteGroup = !currentActor || isAdminOrCoAdmin(currentActor) || (state.members || []).length === 0;
         const actorIsPrimaryAdmin = !currentActor || currentActor.role === 'ADMIN' || (state.members || []).length === 0;
         const hasGroupChanges =
+          isInitialRoomBootstrap ||
           draft.groupName !== state.groupName ||
           (draft.groupSubtitle || '') !== (state.groupSubtitle || '') ||
           (draft.groupLogo || '') !== (state.groupLogo || '') ||
@@ -2707,10 +2721,17 @@
                     <div class="flex items-center justify-between pt-1 text-[11px]">
                       <button id="forgotPinRequestBtn" type="button" class="font-bold text-indigo-700 hover:underline">Forgot Password? (Request Admin)</button>
                     </div>
-                    <div class="border-t border-slate-200 pt-3">
+                    <div class="border-t border-slate-200 pt-3 space-y-2">
                       <button type="button" onclick="signInWithGoogleMember()" class="w-full py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold flex items-center justify-center gap-2">
                         <span>🔐</span><span>Sign in with Google</span>
                       </button>
+                      ${
+                        state.members.length === 0
+                          ? `<button id="checkEmptyRoomSetupBtn" type="button" class="w-full py-2.5 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 font-extrabold flex items-center justify-center gap-1.5">
+                              <span>👑</span><span>Deleted Database? Initialize Primary Admin</span>
+                            </button>`
+                          : ''
+                      }
                     </div>`
               }
             </div>
@@ -5764,6 +5785,29 @@
         };
       }
 
+      const checkEmptyRoomSetupBtn = document.getElementById('checkEmptyRoomSetupBtn');
+      if (checkEmptyRoomSetupBtn) {
+        checkEmptyRoomSetupBtn.onclick = async () => {
+          setButtonSavingState(checkEmptyRoomSetupBtn, true, 'Checking Firestore...');
+          try {
+            await pullLatestFromCloud(true);
+            if (state.members.length === 0 && cloudSyncStatus === 'SYNCED') {
+              verifiedRoomEmptyInCloud = true;
+              hasSeenRoomMembers = false;
+              hasSeenPrimaryAdmin = false;
+              showToast('Empty database confirmed! Primary Admin Setup unlocked.', 'success');
+            } else if (state.members.length > 0) {
+              showToast('Existing members found in this room. Please sign in.', 'info');
+            } else {
+              showToast('Could not confirm room status. Check your Firebase rules & connection.', 'error');
+            }
+            render();
+          } finally {
+            setButtonSavingState(checkEmptyRoomSetupBtn, false);
+          }
+        };
+      }
+
       const loginPinHomeBtn = document.getElementById('loginPinHomeBtn');
       if (loginPinHomeBtn) loginPinHomeBtn.onclick = () => openInstallHomeScreenModal();
 
@@ -5823,6 +5867,7 @@
               });
             }, 'Primary Admin created!');
             if (ok) {
+              verifiedRoomEmptyInCloud = false;
               hasSeenRoomMembers = true;
               hasSeenPrimaryAdmin = true;
               state.currentUserId = newId;
@@ -8461,6 +8506,9 @@
                 'Room factory reset complete.'
               );
               if (ok) {
+                verifiedRoomEmptyInCloud = true;
+                hasSeenRoomMembers = false;
+                hasSeenPrimaryAdmin = false;
                 closeModal();
                 await signOutMemberSession();
               }
